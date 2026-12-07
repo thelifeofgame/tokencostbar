@@ -1,0 +1,341 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-label: var(--label);
+  --color-label-2: var(--label-2);
+  --color-label-3: var(--label-3);
+  --color-fill: var(--fill);
+  --color-fill-2: var(--fill-2);
+  --color-sep: var(--sep);
+  --color-warn: var(--warn);
+  --color-crit: var(--crit);
+  --color-accent: var(--accent);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI Variable Display", system-ui, sans-serif;
+}
+
+/* macOS semantic colors; the window itself is Liquid Glass / popover vibrancy. */
+:root {
+  color-scheme: light dark;
+  --label: rgb(0 0 0 / 0.86);
+  --label-2: rgb(0 0 0 / 0.56);
+  --label-3: rgb(0 0 0 / 0.34);
+  --fill: rgb(0 0 0 / 0.045);
+  --fill-2: rgb(0 0 0 / 0.08);
+  --sep: rgb(0 0 0 / 0.08);
+  --meter: rgb(0 0 0 / 0.62);
+  --meter-track: rgb(0 0 0 / 0.08);
+  --warn: #ff9500;
+  --crit: #ff3b30;
+  --accent: #007aff;
+  --solid-plane: #f2f2f1;
+  /* Chart series, fixed per provider (dataviz reference palette, validated on this surface). */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #6250d6;
+  --series-7: #e34948;
+  /* Heatmap: one blue ramp, light → dark (level 0 = no activity). */
+  --heat-0: rgb(0 0 0 / 0.06);
+  --heat-1: #cde2fb;
+  --heat-2: #86b6ef;
+  --heat-3: #3987e5;
+  --heat-4: #256abf;
+  --heat-5: #104281;
+  --app-bg: #f5f5f4;
+  --good: #34c759;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --label: rgb(255 255 255 / 0.9);
+    --label-2: rgb(255 255 255 / 0.58);
+    --label-3: rgb(255 255 255 / 0.32);
+    --fill: rgb(255 255 255 / 0.06);
+    --fill-2: rgb(255 255 255 / 0.11);
+    --sep: rgb(255 255 255 / 0.09);
+    --meter: rgb(255 255 255 / 0.88);
+    --meter-track: rgb(255 255 255 / 0.12);
+    --warn: #ff9f0a;
+    --crit: #ff453a;
+    --accent: #0a84ff;
+    --solid-plane: #252524;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
+    --series-6: #9085e9;
+    --series-7: #e66767;
+    --heat-0: rgb(255 255 255 / 0.07);
+    --heat-1: #1c3a63;
+    --heat-2: #184f95;
+    --heat-3: #2a78d6;
+    --heat-4: #5598e7;
+    --heat-5: #9ec5f4;
+    --app-bg: #1f1f1f;
+    --good: #30d158;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background: transparent;
+  color: var(--label);
+  overflow: hidden;
+}
+
+body {
+  font-size: 13px;
+}
+
+/* Windows has no glass behind the popover: paint a solid plane. */
+html[data-platform="other"] body {
+  background: var(--solid-plane);
+}
+
+/* Settings, Usage and Welcome are regular opaque windows. */
+html[data-window="app"] body {
+  background: var(--app-bg);
+}
+
+input {
+  user-select: text;
+}
+
+button {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+
+.tb-scroll {
+  overflow-y: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 18px), transparent 100%);
+}
+.tb-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.tb-press {
+  transition: transform 120ms var(--ease-out), background-color 150ms;
+}
+.tb-press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* ---------- opening sequence: replays each time the popover gains focus ---------- */
+
+@keyframes tb-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.975);
+  }
+}
+@keyframes tb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes tb-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes tb-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes tb-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Blank while hidden, so a re-shown window never flashes stale content before the sequence starts. */
+.tb-pop[data-open="false"] {
+  opacity: 0;
+}
+.tb-pop[data-open="true"] {
+  animation: tb-pop 360ms var(--ease-spring) both;
+}
+[data-open="true"] .tb-stagger {
+  animation: tb-rise 460ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 45ms + 40ms);
+}
+.tb-meter-fill {
+  transform-origin: left;
+  transition: width 700ms var(--ease-out), background-color 300ms;
+}
+[data-open="true"] .tb-meter-fill {
+  animation: tb-grow-x 900ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 45ms + 140ms);
+}
+[data-open="true"] .tb-pace-notch {
+  animation: tb-fade 300ms ease-out both;
+  animation-delay: calc(var(--i, 0) * 45ms + 700ms);
+}
+.tb-col {
+  transform-origin: bottom;
+  transition: opacity 160ms;
+}
+[data-open="true"] .tb-col {
+  animation: tb-grow-y 620ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 16ms + 120ms);
+}
+.tb-seg {
+  transition: height 500ms var(--ease-out);
+}
+
+/* ---------- refresh: a sheen runs along every meter while data is in flight ---------- */
+
+@keyframes tb-sheen {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+@keyframes tb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes tb-check {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+.tb-meter-track {
+  position: relative;
+  overflow: hidden;
+}
+[data-refreshing="true"] .tb-meter-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: tb-sheen 1.15s var(--ease-out) infinite;
+}
+[data-refreshing="true"] .tb-chart {
+  opacity: 0.55;
+}
+.tb-chart {
+  transition: opacity 250ms;
+}
+.tb-spin {
+  animation: tb-spin 0.9s linear infinite;
+}
+.tb-check {
+  stroke-dasharray: 24;
+  animation: tb-check 420ms var(--ease-out) both;
+}
+
+/* ---------- disclosure, navigation, toast ---------- */
+
+.tb-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 320ms var(--ease-out), opacity 240ms;
+  opacity: 0;
+}
+.tb-collapse[data-expanded="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.tb-collapse > * {
+  overflow: hidden;
+}
+
+/* Popover rows that open the side flyout: hover, then the open one stays marked. */
+.tb-row:hover {
+  background: var(--fill);
+}
+.tb-row[data-active="true"] {
+  background: var(--fill-2);
+}
+.tb-row-chevron {
+  opacity: 0;
+  transition: opacity 150ms, transform 200ms var(--ease-out);
+}
+.tb-row:hover .tb-row-chevron,
+.tb-row[data-active="true"] .tb-row-chevron {
+  opacity: 1;
+}
+.tb-row[data-active="true"] .tb-row-chevron {
+  transform: translateX(1px);
+}
+
+/* Flyout content slides in from the popover's side. */
+@keyframes tb-fly-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+@keyframes tb-fly-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+[data-side="left"] .tb-fly {
+  animation: tb-fly-from-right 260ms var(--ease-out) both;
+}
+[data-side="right"] .tb-fly {
+  animation: tb-fly-from-left 260ms var(--ease-out) both;
+}
+
+@keyframes tb-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+.tb-toast {
+  animation: tb-toast-in 380ms var(--ease-spring) both;
+  transition: opacity 220ms, transform 220ms;
+}
+.tb-toast[data-leaving="true"] {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+}
+
+.tb-tooltip {
+  transition: opacity 140ms, transform 140ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  [data-refreshing="true"] .tb-meter-track::after {
+    display: none;
+  }
+}
