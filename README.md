@@ -6,13 +6,13 @@ TokenBar 是一款 macOS 菜单栏和 Windows 系统托盘应用，用于查看 
 
 ## 下载
 
-前往 [GitHub Actions 构建页面](https://github.com/thelifeofgame/tokencostbar/actions/workflows/build.yml)，选择最近一次成功的运行，在页面底部的 **Artifacts** 中下载对应的 ZIP：
+前往 [GitHub Releases 最新版本](https://github.com/thelifeofgame/tokencostbar/releases/latest)，在 **Assets** 中下载适合你电脑的安装包。
 
-- `TokenBar-macos-apple-silicon`：Apple Silicon（M 系列芯片）Mac，包含 `.dmg`。
-- `TokenBar-macos-intel`：Intel 芯片 Mac，包含 `.dmg`。
-- `TokenBar-windows-x64`：64 位 Windows，包含 `.exe` 安装程序。
+- `macos-apple-silicon.dmg`：Apple Silicon（M 系列芯片）Mac。
+- `macos-intel.dmg`：Intel 芯片 Mac。
+- `windows-x64.exe`：64 位 Windows。
 
-下载 Actions 产物可能需要登录 GitHub；产物保留 90 天。CI 生成的 macOS 包使用临时签名且未经 Apple 公证，Windows 安装程序未签名，系统可能显示安全提示。
+macOS 安装包使用临时签名且未经 Apple 公证。Windows 安装程序未签名。系统可能显示安全提示。开发构建可在 [GitHub Actions](https://github.com/thelifeofgame/tokencostbar/actions/workflows/build.yml) 对应运行的 **Artifacts** 中找到。
 
 ## 本地开发
 
