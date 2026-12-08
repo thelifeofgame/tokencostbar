@@ -11,6 +11,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 public static class DesktopTest {
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
     delegate bool EnumWindowProc(IntPtr hwnd, IntPtr param);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowProc callback, IntPtr param);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
@@ -18,6 +19,7 @@ public static class DesktopTest {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int capacity);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect bounds);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr info);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr info);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, uint flags, uint timeout, out IntPtr result);
@@ -54,6 +56,12 @@ public static class DesktopTest {
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
+
+    public static bool MoveIntoPopover(IntPtr hwnd) {
+        Rect bounds;
+        return GetWindowRect(hwnd, out bounds) &&
+            SetCursorPos(bounds.Left + (bounds.Right - bounds.Left) / 2, bounds.Top + 20);
+    }
 }
 '@
 
@@ -67,11 +75,24 @@ function Wait-For([string]$Description, [scriptblock]$Check) {
     throw "Timed out waiting for $Description"
 }
 
-function Find-Control([IntPtr]$Window, [string]$Label) {
+function Find-Control([IntPtr]$Window, [string]$Label, [switch]$Visible, [switch]$Button) {
     if (![DesktopTest]::Responds($Window)) { throw "Window stopped responding before rendering '$Label'" }
     $root = [Windows.Automation.AutomationElement]::FromHandle($Window)
     $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Label)
-    try { $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $name) } catch [Windows.Automation.ElementNotAvailableException] { }
+    try {
+        $root.FindAll([Windows.Automation.TreeScope]::Descendants, $name) | Where-Object {
+            (!$Visible -or (!$_.Current.IsOffscreen -and !$_.Current.BoundingRectangle.IsEmpty)) -and
+            (!$Button -or $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button)
+        } | Select-Object -First 1
+    } catch [Windows.Automation.ElementNotAvailableException] { }
+}
+
+function Write-WindowLabels([IntPtr]$Window) {
+    if (![DesktopTest]::Responds($Window)) { return }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($Window)
+    $labels = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 25
+    Write-Host "::notice::Visible UI snapshot $($labels -join ', ')"
 }
 
 function Move-To($Control) {
@@ -81,14 +102,22 @@ function Move-To($Control) {
     }
 }
 
-function Click-Control([IntPtr]$Window, [string]$Label) {
-    Move-To (Wait-For "the '$Label' control" { Find-Control $Window $Label })
+function Click-Control([IntPtr]$Window, [string]$Label, [switch]$Button) {
+    $control = Wait-For "the '$Label' control" { Find-Control $Window $Label -Visible -Button:$Button }
+    Move-To $control
+    Start-Sleep -Milliseconds 180
     [DesktopTest]::Click()
+}
+
+function Invoke-SettingsTab([IntPtr]$Window, [string]$Label) {
+    $button = Wait-For "the '$Label' button" { Find-Control $Window $Label -Visible -Button }
+    $invoke = $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+    $invoke.Invoke()
 }
 
 function Open-Popover {
     $retry = @{ After = [DateTime]::MinValue }
-    Wait-For 'the focused tray popover' {
+    $popover = Wait-For 'the focused tray popover' {
         $hwnd = [DesktopTest]::FindWindow($app.Id, 'TokenBar', [IntPtr]::Zero)
         if ($hwnd -ne [IntPtr]::Zero -and $hwnd -eq [DesktopTest]::GetForegroundWindow()) { $hwnd }
         elseif ($hwnd -eq [IntPtr]::Zero -and [DateTime]::UtcNow -ge $retry.After) {
@@ -96,15 +125,19 @@ function Open-Popover {
             $retry.After = [DateTime]::UtcNow.AddSeconds(2)
         }
     }
+    if (![DesktopTest]::MoveIntoPopover($popover)) { throw 'Could not move the cursor into the popover' }
+    $null = Wait-For 'the rendered tray popover' { Find-Control $popover 'Settings (⌘,)' -Visible -Button }
+    Start-Sleep -Milliseconds 450
+    $popover
 }
 
 function Verify-Flyout([IntPtr]$Popover) {
-    Start-Sleep -Milliseconds 450
     foreach ($provider in @('Claude', 'ChatGPT', 'Claude')) {
-        if (![DesktopTest]::SetCursorPos(1, 1)) { throw 'Could not move the cursor away from the popover' }
-        $row = Wait-For "the visible $provider row" {
-            $item = Find-Control $Popover $provider
-            if ($item -and !$item.Current.IsOffscreen -and !$item.Current.BoundingRectangle.IsEmpty) { $item }
+        try {
+            $row = Wait-For "the visible $provider row" { Find-Control $Popover $provider -Visible }
+        } catch {
+            Write-WindowLabels $Popover
+            throw
         }
         Move-To $row
         Write-Host "Hovered $provider at $($row.Current.BoundingRectangle)"
@@ -120,16 +153,22 @@ function Verify-Flyout([IntPtr]$Popover) {
 
 function Verify-Window([string]$Kind, [IntPtr]$Popover) {
     $button, $title = if ($Kind -eq 'Settings') { 'Settings (⌘,)', 'TokenBar Settings' } else { 'Usage & Spend (⌘U)', 'Usage & Spend' }
-    Click-Control $Popover $button
+    Click-Control $Popover $button -Button
     $window = Wait-For "the '$title' window" {
         $hwnd = [DesktopTest]::FindWindow($app.Id, $title, [IntPtr]::Zero)
         if ($hwnd -ne [IntPtr]::Zero) { $hwnd }
     }
     if ($Kind -eq 'Settings') {
         $null = Wait-For 'the settings form' { Find-Control $window 'Language' }
-        Click-Control $window 'Privacy & data'
-        $null = Wait-For 'the privacy form after clicking the tab' { Find-Control $window 'Hide account names' }
-        Click-Control $window 'General'
+        $null = Wait-For 'the settings window to take focus' { $window -eq [DesktopTest]::GetForegroundWindow() }
+        Invoke-SettingsTab $window 'Notifications'
+        try {
+            $null = Wait-For 'the notifications form after clicking the tab' { Find-Control $window 'Thresholds' }
+        } catch {
+            Write-WindowLabels $window
+            throw
+        }
+        Invoke-SettingsTab $window 'General'
         $null = Wait-For 'the general form after switching back' { Find-Control $window 'Language' }
     } else {
         $null = Wait-For 'the usage page content' { Find-Control $window 'Local time, API-equivalent prices' }
