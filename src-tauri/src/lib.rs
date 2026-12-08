@@ -64,6 +64,9 @@ struct TrayState {
     extra: Mutex<Vec<String>>,
 }
 
+#[derive(Default)]
+struct AppWindowRequests(tokio::sync::Mutex<()>);
+
 type Core<'a> = State<'a, Arc<AppCore>>;
 
 fn now_ms() -> i64 {
@@ -312,8 +315,15 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn open_window(app: AppHandle, name: String) -> Result<(), String> {
-    open_app_window(&app, &name)
+async fn open_window(app: AppHandle, name: String) -> Result<(), String> {
+    // WebView2 can deadlock when a new window is built from a synchronous IPC
+    // handler. Serialize requests so repeated clicks reuse the same window.
+    let requests = app.state::<AppWindowRequests>();
+    let _request = requests.0.lock().await;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || open_app_window(&handle, &name))
+        .await
+        .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
@@ -1309,9 +1319,13 @@ fn handle_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_popover(app),
         "usage" | "settings" => {
-            if let Err(e) = open_app_window(app, id) {
-                log::warn!("open {id}: {e}");
-            }
+            let app = app.clone();
+            let name = id.to_owned();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = open_window(app, name.clone()).await {
+                    log::warn!("open {name}: {e}");
+                }
+            });
         }
         "dashboard" => {
             let core = app.state::<Arc<AppCore>>();
@@ -1477,6 +1491,7 @@ pub fn run() {
                 providers::all(),
             ));
             app.manage(core.clone());
+            app.manage(AppWindowRequests::default());
 
             build_tray(app)?;
             app.manage(Mutex::new(FlyoutState::default()));
