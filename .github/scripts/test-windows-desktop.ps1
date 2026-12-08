@@ -87,13 +87,13 @@ function Click-Control([IntPtr]$Window, [string]$Label) {
 }
 
 function Open-Popover {
-    $retryAfter = [DateTime]::MinValue
+    $retry = @{ After = [DateTime]::MinValue }
     Wait-For 'the focused tray popover' {
         $hwnd = [DesktopTest]::FindWindow($app.Id, 'TokenBar', [IntPtr]::Zero)
         if ($hwnd -ne [IntPtr]::Zero -and $hwnd -eq [DesktopTest]::GetForegroundWindow()) { $hwnd }
-        elseif ($hwnd -eq [IntPtr]::Zero -and [DateTime]::UtcNow -ge $retryAfter) {
+        elseif ($hwnd -eq [IntPtr]::Zero -and [DateTime]::UtcNow -ge $retry.After) {
             [DesktopTest]::OpenPopover()
-            $retryAfter = [DateTime]::UtcNow.AddSeconds(2)
+            $retry.After = [DateTime]::UtcNow.AddSeconds(2)
         }
     }
 }
