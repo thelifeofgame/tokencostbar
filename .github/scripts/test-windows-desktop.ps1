@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [ValidateSet('All', 'Settings', 'Usage')] [string]$Scenario = 'All'
+    [Parameter(Mandatory)] [ValidateSet('Settings', 'Usage', 'Hover')] [string]$Scenario
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,9 +99,16 @@ function Open-Popover {
 }
 
 function Verify-Flyout([IntPtr]$Popover) {
-    foreach ($provider in @('Claude', 'ChatGPT')) {
-        Move-To (Wait-For "the $provider row" { Find-Control $Popover $provider })
-        $flyout = Wait-For 'the provider details window' {
+    Start-Sleep -Milliseconds 450
+    foreach ($provider in @('Claude', 'ChatGPT', 'Claude')) {
+        if (![DesktopTest]::SetCursorPos(1, 1)) { throw 'Could not move the cursor away from the popover' }
+        $row = Wait-For "the visible $provider row" {
+            $item = Find-Control $Popover $provider
+            if ($item -and !$item.Current.IsOffscreen -and !$item.Current.BoundingRectangle.IsEmpty) { $item }
+        }
+        Move-To $row
+        Write-Host "Hovered $provider at $($row.Current.BoundingRectangle)"
+        $flyout = Wait-For "the $provider details window" {
             $hwnd = [DesktopTest]::FindWindow($app.Id, 'TokenBar', $Popover)
             if ($hwnd -ne [IntPtr]::Zero) { $hwnd }
         }
@@ -153,14 +160,10 @@ try {
     $app = Start-Process -FilePath (Join-Path $destination 'tokenbar.exe') -PassThru
     Start-Sleep -Seconds 3
     if ($app.HasExited) { throw "TokenBar exited before input with code $($app.ExitCode)" }
-    if ($Scenario -eq 'All') {
-        $popover = Open-Popover
-        Verify-Flyout $popover
-        Verify-Window 'Settings' $popover
-        Verify-Window 'Usage' (Open-Popover)
-        Verify-Window 'Settings' (Open-Popover)
-        Verify-Window 'Usage' (Open-Popover)
+    if ($Scenario -eq 'Hover') {
+        Verify-Flyout (Open-Popover)
     } else {
+        Verify-Window $Scenario (Open-Popover)
         Verify-Window $Scenario (Open-Popover)
     }
 } catch {
