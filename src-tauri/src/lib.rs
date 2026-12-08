@@ -863,6 +863,51 @@ fn build_flyout(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn set_flyout_visible(window: &tauri::WebviewWindow, visible: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SWP_SHOWWINDOW,
+    };
+
+    let flyout = window.clone();
+    if let Err(err) = window.run_on_main_thread(move || {
+        let hwnd = match flyout.hwnd() {
+            Ok(hwnd) => hwnd,
+            Err(err) => {
+                log::warn!("flyout window handle: {err}");
+                return;
+            }
+        };
+        // Tao's show() can activate an existing window even with focusable(false).
+        // Use native visibility for both transitions so the popover keeps focus.
+        let visibility = if visible {
+            SWP_SHOWWINDOW
+        } else {
+            SWP_HIDEWINDOW
+        };
+        let flags = visibility | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+        // This runs on the UI thread and the webview window owns the HWND.
+        if unsafe { SetWindowPos(hwnd.0, std::ptr::null_mut(), 0, 0, 0, 0, flags) } == 0 {
+            log::warn!(
+                "flyout window visibility: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }) {
+        log::warn!("could not schedule flyout visibility change: {err}");
+    }
+}
+
+#[cfg(not(windows))]
+fn set_flyout_visible(window: &tauri::WebviewWindow, visible: bool) {
+    let _ = if visible {
+        window.show()
+    } else {
+        window.hide()
+    };
+}
+
 /// Puts the flyout beside the popover (left, or right when there's no room),
 /// top-aligned with the hovered row and kept on screen. Returns the side.
 fn place_flyout(app: &AppHandle, st: &FlyoutState) -> Option<&'static str> {
@@ -899,7 +944,7 @@ fn hide_flyout(app: &AppHandle) {
     }
     st.pinned = false;
     if let Some(w) = app.get_webview_window(FLYOUT) {
-        let _ = w.hide();
+        set_flyout_visible(&w, false);
     }
     let _ = app.emit(
         FLYOUT_EVENT,
@@ -1002,7 +1047,7 @@ fn flyout_resize(
     let side = place_flyout(&app, &st)?;
     if let Some(w) = app.get_webview_window(FLYOUT) {
         if !w.is_visible().unwrap_or(false) {
-            let _ = w.show();
+            set_flyout_visible(&w, true);
             drop(st);
             watch_popover(app.clone());
         }
