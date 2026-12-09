@@ -391,10 +391,10 @@ impl Monitor {
 #[cfg(windows)]
 mod native {
     use super::Identity;
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, STILL_ACTIVE};
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_TERMINATE,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, TerminateProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
 
     struct Handle(HANDLE);
@@ -410,13 +410,17 @@ mod native {
     }
 
     fn birth(handle: &Handle) -> Option<u64> {
+        let mut code = 0;
+        if unsafe { GetExitCodeProcess(handle.0, &mut code) } == 0 || code != STILL_ACTIVE as u32 {
+            return None;
+        }
         let [mut creation, mut exit, mut kernel, mut user] = [FILETIME {
             dwLowDateTime: 0,
             dwHighDateTime: 0,
         }; 4];
         let ok =
             unsafe { GetProcessTimes(handle.0, &mut creation, &mut exit, &mut kernel, &mut user) };
-        (ok != 0 && exit.dwHighDateTime == 0 && exit.dwLowDateTime == 0)
+        (ok != 0)
             .then(|| (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime))
     }
 
