@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -308,10 +308,12 @@ impl Monitor {
             return;
         };
         let uid = self.system.process(self_pid).and_then(|p| p.user_id());
+        let tracked_hosts: HashSet<_> = self.tracker.seen.values().map(|p| p.host.pid).collect();
         let table = self
             .system
             .processes()
             .iter()
+            .filter(|(_, process)| process.status() != ProcessStatus::Zombie)
             .map(|(pid, process)| {
                 let id = pid.as_u32();
                 let owns = uid.is_some() && process.user_id() == uid;
@@ -319,7 +321,9 @@ impl Monitor {
                     .exe()
                     .map(|p| normalize(&p.to_string_lossy()))
                     .unwrap_or_default();
-                let stamp = if owns && (is_worker(&exe) || host(&exe).is_some()) {
+                let stamp = if owns
+                    && (is_worker(&exe) || host(&exe).is_some() || tracked_hosts.contains(&id))
+                {
                     native::stamp(id)
                 } else {
                     None
@@ -412,7 +416,7 @@ mod native {
         }; 4];
         let ok =
             unsafe { GetProcessTimes(handle.0, &mut creation, &mut exit, &mut kernel, &mut user) };
-        (ok != 0)
+        (ok != 0 && exit.dwHighDateTime == 0 && exit.dwLowDateTime == 0)
             .then(|| (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime))
     }
 
@@ -452,18 +456,18 @@ mod native {
             return None;
         }
         let info = unsafe { info.assume_init() };
-        Some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+        (info.pbi_status != libc::SZOMB)
+            .then_some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
     }
 
     #[cfg(target_os = "linux")]
     pub(super) fn stamp(pid: u32) -> Option<u64> {
         let row = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        row.rsplit_once(')')?
-            .1
-            .split_whitespace()
-            .nth(19)?
-            .parse()
-            .ok()
+        let mut fields = row.rsplit_once(')')?.1.split_whitespace();
+        if matches!(fields.next()?, "Z" | "X" | "x") {
+            return None;
+        }
+        fields.nth(18)?.parse().ok()
     }
 
     pub(super) fn end(id: Identity, force: bool) -> bool {
