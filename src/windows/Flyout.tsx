@@ -7,6 +7,31 @@ import { ProviderDetail } from "../components/ProviderDetail";
 import { UsagePanel } from "../components/UsagePanel";
 import { Toast, useToast } from "../App";
 
+function CleanupEntry({ side }: { side: string }) {
+  const t = useT();
+  const timer = useRef<number | undefined>(undefined);
+  const show = (element: HTMLButtonElement) => {
+    window.clearTimeout(timer.current);
+    api.cleanupPanelShow(element.getBoundingClientRect().top).catch(() => {});
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <button
+      type="button"
+      className="mt-3 flex w-full items-center justify-between rounded-xl bg-fill px-3 py-2 text-left text-[11.5px] text-label-2 hover:bg-fill-2"
+      onPointerEnter={(event) => {
+        const element = event.currentTarget;
+        timer.current = window.setTimeout(() => show(element), 180);
+      }}
+      onPointerLeave={() => window.clearTimeout(timer.current)}
+      onClick={(event) => show(event.currentTarget)}
+    >
+      <span>{t("Leftover processes · Reap", "遗留进程 · Reap")}</span>
+      <span aria-hidden="true">{side === "left" ? "‹" : "›"}</span>
+    </button>
+  );
+}
+
 /**
  * The side panel beside the popover. It renders whatever the popover points
  * at, then reports its height; the app shows the window only after that, so
@@ -78,6 +103,7 @@ export function Flyout({ state }: { state: UiState | null }) {
       <div ref={inner} className="px-4 pb-3">
         {body && (
           <div key={target ? `${target.kind}:${target.id}` : ""} className="tb-fly">
+            {isTauri() && <CleanupEntry side={side} />}
             {body}
           </div>
         )}

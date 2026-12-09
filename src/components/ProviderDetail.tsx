@@ -232,8 +232,10 @@ export function ProviderDetail({
             {verdict && <p className="mt-1 text-[11px] text-label">{verdict}</p>}
             {f?.burnPerHour != null && f.burnPerHour > 0 && (
               <p className="text-[10.5px] text-label-3">
-                {t(`Burning ${f.burnPerHour.toFixed(1)} points/hour`, `每小时消耗 ${f.burnPerHour.toFixed(1)} 个百分点`)}
-                {f.recent ? t(" (last hour)", "（最近一小时）") : t(" (window average)", "（整个周期平均）")}
+                {w.windowId === "weekly"
+                  ? t(`Averaging ${(f.burnPerHour * 24).toFixed(1)} points/day this cycle`, `本轮周额度平均每天消耗 ${(f.burnPerHour * 24).toFixed(1)} 个百分点`)
+                  : t(`Burning ${f.burnPerHour.toFixed(1)} points/hour`, `每小时消耗 ${f.burnPerHour.toFixed(1)} 个百分点`) +
+                    (f.recent ? t(" (last hour)", "（最近一小时）") : t(" (window average)", "（整个周期平均）"))}
               </p>
             )}
             <Burndown w={w} samples={samples.filter((s) => s.windowId === key)} now={now} />

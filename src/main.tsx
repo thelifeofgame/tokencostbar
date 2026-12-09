@@ -9,14 +9,15 @@ import { SettingsWindow } from "./windows/SettingsWindow";
 import { UsageWindow } from "./windows/UsageWindow";
 import { Onboarding } from "./windows/Onboarding";
 import { Flyout } from "./windows/Flyout";
+import { CleanupPanel } from "./windows/CleanupPanel";
 import "./index.css";
 
-// One bundle, five windows: the popover ("main"), its side flyout and three regular windows.
+// The native windows share this bundle and select their view by label.
 const label = isTauri() ? getCurrentWindow().label : location.hash.slice(1).split("/")[0] || "main";
 
 // macOS draws Liquid Glass behind the popover; regular windows and other platforms paint their own background.
 document.documentElement.dataset.platform = /Mac/.test(navigator.userAgent) ? "macos" : "other";
-document.documentElement.dataset.window = label === "main" || label === "flyout" ? "popover" : "app";
+document.documentElement.dataset.window = ["main", "flyout", "cleanup"].includes(label) ? "popover" : "app";
 
 function Root() {
   const { state, setState, lang } = useAppState();
@@ -42,6 +43,11 @@ function Root() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Root />
+    {label === "cleanup" ? <CleanupRoot /> : <Root />}
   </StrictMode>,
 );
+
+function CleanupRoot() {
+  const { lang } = useAppState();
+  return <LangContext.Provider value={lang}><CleanupPanel /></LangContext.Provider>;
+}

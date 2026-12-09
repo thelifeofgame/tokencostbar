@@ -46,6 +46,14 @@ export interface Forecast {
   recent: boolean;
 }
 
+export interface Leftover {
+  id: string;
+  pid: number;
+  name: string;
+  agent: string;
+  memory: number;
+}
+
 export interface Incident {
   providers: string[];
   page: string;
@@ -307,6 +315,13 @@ export const api = {
   flyoutLeave: () => invoke<void>("flyout_leave"),
   flyoutCurrent: () => invoke<FlyoutPayload>("flyout_current"),
   onFlyout: (cb: (p: FlyoutPayload) => void): Promise<UnlistenFn> => listen<FlyoutPayload>("tokenbar://flyout", (e) => cb(e.payload)),
+  cleanupPanelShow: (anchorY: number) => invoke<void>("cleanup_panel_show", { anchorY }),
+  cleanupPanelHide: () => invoke<void>("cleanup_panel_hide"),
+  cleanupPanelCurrent: () => invoke<boolean>("cleanup_panel_current"),
+  cleanupPanelResize: (height: number) => invoke<string | null>("cleanup_panel_resize", { height }),
+  onCleanupPanel: (cb: (open: boolean) => void): Promise<UnlistenFn> => listen<boolean>("tokenbar://cleanup-panel", (e) => cb(e.payload)),
+  reapLeftovers: () => invoke<Leftover[]>("reap_leftovers"),
+  reapEnd: (id: string) => invoke<void>("reap_end", { id }),
   popoverResize: (height: number) => invoke<void>("popover_resize", { height }),
   onState: (cb: (s: UiState) => void): Promise<UnlistenFn> => listen<UiState>("tokenbar://state", (e) => cb(e.payload)),
   onFocusProvider: (cb: (id: string) => void): Promise<UnlistenFn> =>

@@ -4,6 +4,8 @@ TokenBar 是一款 macOS 菜单栏和 Windows 系统托盘应用，用于查看 
 
 **[访问 TokenBar 官网](https://tokencostsai.com/tokenbar/)**，了解产品及使用信息。
 
+周额度按本轮周期的日均消耗预测。在详情面板悬停或点击 **遗留进程 · Reap**，可查看并结束 TokenBar 运行期间确认的遗留进程。完整的进程和磁盘清理功能见 [Reap](https://github.com/thelifeofgame/reap)。
+
 ## 下载
 
 前往 [GitHub Releases 最新版本](https://github.com/thelifeofgame/tokencostbar/releases/latest)，在 **Assets** 中下载适合你电脑的安装包。

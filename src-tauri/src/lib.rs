@@ -10,6 +10,7 @@ mod hooks;
 mod prefs;
 mod pricing;
 mod providers;
+mod reap;
 mod schema;
 mod settings;
 mod status_pages;
@@ -816,6 +817,9 @@ fn notify(app: &AppHandle, core: &AppCore, fired: &[Event]) {
 /// the usage summary). It never takes focus, so the popover stays open.
 const FLYOUT: &str = "flyout";
 const FLYOUT_EVENT: &str = "tokenbar://flyout";
+const CLEANUP_PANEL: &str = "cleanup";
+const CLEANUP_EVENT: &str = "tokenbar://cleanup-panel";
+const CLEANUP_W: f64 = 320.0;
 const FLYOUT_W: f64 = 340.0;
 const FLYOUT_GAP: f64 = 8.0;
 
@@ -833,6 +837,7 @@ struct FlyoutState {
     /// Row top, in popover CSS pixels.
     anchor_y: f64,
     height: f64,
+    cleanup_anchor_y: Option<f64>,
     /// Bumped by every show/hide so a pending hover-out hide can tell it's stale.
     generation: u64,
 }
@@ -844,10 +849,14 @@ struct FlyoutPayload {
     pinned: bool,
 }
 
-fn build_flyout(app: &AppHandle) -> tauri::Result<()> {
-    let win = WebviewWindowBuilder::new(app, FLYOUT, WebviewUrl::default())
-        .title("TokenBar")
-        .inner_size(FLYOUT_W, 320.0)
+fn build_side_panel(app: &AppHandle, label: &str, width: f64) -> tauri::Result<()> {
+    let win = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
+        .title(if label == CLEANUP_PANEL {
+            "TokenBar Reap"
+        } else {
+            "TokenBar"
+        })
+        .inner_size(width, 320.0)
         .resizable(false)
         .decorations(false)
         .visible(false)
@@ -953,6 +962,7 @@ fn hide_flyout(app: &AppHandle) {
         return;
     }
     st.pinned = false;
+    hide_cleanup_panel(app, &mut st);
     if let Some(w) = app.get_webview_window(FLYOUT) {
         set_flyout_visible(&w, false);
     }
@@ -995,9 +1005,9 @@ fn watch_popover(app: AppHandle) {
     });
 }
 
-/// Cursor over the flyout, or the gap between it and the popover.
-fn cursor_in_flyout(app: &AppHandle) -> bool {
-    let (Some(fly), Ok(c)) = (app.get_webview_window(FLYOUT), app.cursor_position()) else {
+/// Cursor over a panel or the small horizontal gap beside it.
+fn cursor_in_side_panel(app: &AppHandle, label: &str) -> bool {
+    let (Some(fly), Ok(c)) = (app.get_webview_window(label), app.cursor_position()) else {
         return false;
     };
     let (Ok(p), Ok(s), Ok(scale)) = (fly.outer_position(), fly.outer_size(), fly.scale_factor())
@@ -1028,6 +1038,9 @@ fn flyout_show(
         return;
     }
     let mut st = state.lock().unwrap();
+    if st.target.as_ref() != Some(&target) {
+        hide_cleanup_panel(&app, &mut st);
+    }
     st.generation += 1;
     st.anchor_y = anchor_y;
     st.pinned = pinned;
@@ -1086,7 +1099,7 @@ fn flyout_leave(app: AppHandle, state: State<'_, Mutex<FlyoutState>>) {
         let current =
             |app: &AppHandle| app.state::<Mutex<FlyoutState>>().lock().unwrap().generation;
         tokio::time::sleep(Duration::from_millis(220)).await;
-        while cursor_in_flyout(&app) {
+        while cursor_in_side_panel(&app, FLYOUT) || cursor_in_side_panel(&app, CLEANUP_PANEL) {
             tokio::time::sleep(Duration::from_millis(120)).await;
             if current(&app) != generation {
                 return;
@@ -1107,6 +1120,131 @@ fn flyout_current(state: State<'_, Mutex<FlyoutState>>) -> FlyoutPayload {
         target: st.target.clone(),
         pinned: st.pinned,
     }
+}
+
+fn hide_cleanup_panel(app: &AppHandle, state: &mut FlyoutState) {
+    if state.cleanup_anchor_y.take().is_some() {
+        if let Some(panel) = app.get_webview_window(CLEANUP_PANEL) {
+            set_flyout_visible(&panel, false);
+        }
+        let _ = app.emit_to(CLEANUP_PANEL, CLEANUP_EVENT, false);
+    }
+}
+
+#[tauri::command]
+fn cleanup_panel_show(app: AppHandle, window: tauri::WebviewWindow, anchor_y: f64) {
+    if window.label() != FLYOUT || !anchor_y.is_finite() || !popover_active(&app) {
+        return;
+    }
+    let state = app.state::<Mutex<FlyoutState>>();
+    let mut state = state.lock().unwrap();
+    if state.target.is_some() && app.get_webview_window(CLEANUP_PANEL).is_some() {
+        state.cleanup_anchor_y = Some(anchor_y);
+        let _ = app.emit_to(CLEANUP_PANEL, CLEANUP_EVENT, true);
+    }
+}
+
+#[tauri::command]
+fn cleanup_panel_hide(app: AppHandle) {
+    hide_cleanup_panel(&app, &mut app.state::<Mutex<FlyoutState>>().lock().unwrap());
+}
+
+#[tauri::command]
+fn cleanup_panel_current(state: State<'_, Mutex<FlyoutState>>) -> bool {
+    state.lock().unwrap().cleanup_anchor_y.is_some()
+}
+
+#[tauri::command]
+fn cleanup_panel_resize(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    height: f64,
+) -> Option<&'static str> {
+    if window.label() != CLEANUP_PANEL || !height.is_finite() || !popover_active(&app) {
+        return None;
+    }
+    let state = app.state::<Mutex<FlyoutState>>();
+    let state = state.lock().unwrap();
+    let anchor = state.cleanup_anchor_y?;
+    let details = app.get_webview_window(FLYOUT)?;
+    let main = app.get_webview_window("main")?;
+    if !details.is_visible().ok()? {
+        return None;
+    }
+    let scale = details.scale_factor().ok()?;
+    let pos = details.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = details.outer_size().ok()?.to_logical::<f64>(scale);
+    let main_pos = main.outer_position().ok()?.to_logical::<f64>(scale);
+    let main_size = main.outer_size().ok()?.to_logical::<f64>(scale);
+    let monitor = details.current_monitor().ok()??;
+    let area = monitor.work_area();
+    let start = area.position.to_logical::<f64>(scale);
+    let bounds = area.size.to_logical::<f64>(scale);
+    let left = pos.x.min(main_pos.x) - CLEANUP_W - FLYOUT_GAP;
+    let right = (pos.x + size.width).max(main_pos.x + main_size.width) + FLYOUT_GAP;
+    let max_x = (start.x + bounds.width - CLEANUP_W - 4.0).max(start.x + 4.0);
+    let prefer_left = pos.x <= main_pos.x;
+    let side = if prefer_left {
+        left >= start.x + 4.0 || right > max_x
+    } else {
+        right > max_x
+    };
+    let x = if side { left } else { right }.clamp(start.x + 4.0, max_x);
+    let h = height.clamp(90.0, (bounds.height - 16.0).clamp(90.0, 500.0));
+    let y = (pos.y + anchor - 8.0).clamp(
+        start.y + 8.0,
+        (start.y + bounds.height - h - 8.0).max(start.y + 8.0),
+    );
+    let _ = window.set_size(tauri::LogicalSize::new(CLEANUP_W, h));
+    let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+    if !window.is_visible().unwrap_or(false) {
+        set_flyout_visible(&window, true);
+    }
+    Some(if side { "left" } else { "right" })
+}
+
+type ReapMonitor = Arc<Mutex<reap::Monitor>>;
+
+#[tauri::command]
+async fn reap_leftovers(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<reap::Leftover>, String> {
+    if window.label() != CLEANUP_PANEL {
+        return Err("unavailable".into());
+    }
+    let monitor = app.state::<ReapMonitor>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || monitor.lock().unwrap().list())
+        .await
+        .map_err(|_| "unavailable".into())
+}
+
+#[tauri::command]
+async fn reap_end(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    if window.label() != CLEANUP_PANEL || !window.is_visible().unwrap_or(false) {
+        return Err("unavailable".into());
+    }
+    let monitor = app.state::<ReapMonitor>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        monitor.lock().unwrap().end(&id).map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "unavailable".to_owned())?
+}
+
+fn watch_agent_processes(monitor: ReapMonitor) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let current = monitor.clone();
+            if tauri::async_runtime::spawn_blocking(move || current.lock().unwrap().refresh())
+                .await
+                .is_err()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(15)).await;
+        }
+    });
 }
 
 /// The popover sizes itself to its content (bounded), so one provider doesn't
@@ -1458,6 +1596,12 @@ pub fn run() {
             flyout_hide,
             flyout_leave,
             flyout_current,
+            cleanup_panel_show,
+            cleanup_panel_hide,
+            cleanup_panel_current,
+            cleanup_panel_resize,
+            reap_leftovers,
+            reap_end,
             popover_resize,
             get_autostart,
             set_autostart,
@@ -1495,8 +1639,15 @@ pub fn run() {
 
             build_tray(app)?;
             app.manage(Mutex::new(FlyoutState::default()));
-            if let Err(e) = build_flyout(app.handle()) {
+            if let Err(e) = build_side_panel(app.handle(), FLYOUT, FLYOUT_W) {
                 log::warn!("flyout window: {e}");
+            }
+            if let Err(e) = build_side_panel(app.handle(), CLEANUP_PANEL, CLEANUP_W) {
+                log::warn!("cleanup panel: {e}");
+            } else {
+                let monitor = ReapMonitor::default();
+                app.manage(monitor.clone());
+                watch_agent_processes(monitor);
             }
             register_hotkey(app.handle(), prefs.get().hotkey.as_deref());
             if let Some(win) = app.get_webview_window("main") {

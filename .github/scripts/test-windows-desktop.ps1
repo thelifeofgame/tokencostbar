@@ -149,6 +149,18 @@ function Verify-Flyout([IntPtr]$Popover) {
         if ($Popover -ne [DesktopTest]::GetForegroundWindow()) { throw "Hovering $provider took focus from the popover" }
     }
     Write-Host 'Claude and ChatGPT details rendered while the tray popover kept focus.'
+    $flyout = [DesktopTest]::FindWindow($app.Id, 'TokenBar', $Popover)
+    $entry = Wait-For 'the Reap entry in the details panel' { Find-Control $flyout 'Leftover processes · Reap' -Visible -Button }
+    Move-To $entry
+    $cleanup = Wait-For 'the third-level Reap window after hovering' {
+        $hwnd = [DesktopTest]::FindWindow($app.Id, 'TokenBar Reap', [IntPtr]::Zero)
+        if ($hwnd -ne [IntPtr]::Zero) { $hwnd }
+    }
+    $null = Wait-For 'the cleanup scan result' { Find-Control $cleanup 'No verified leftovers' }
+    if ($Popover -ne [DesktopTest]::GetForegroundWindow()) { throw 'The Reap panel took focus from the popover' }
+    Click-Control $cleanup 'Close' -Button
+    $null = Wait-For 'the Reap panel to hide' { ![DesktopTest]::IsWindowVisible($cleanup) }
+    Write-Host 'The Reap panel opened on hover, rendered its scan result and closed without taking focus.'
 }
 
 function Verify-Window([string]$Kind, [IntPtr]$Popover) {
