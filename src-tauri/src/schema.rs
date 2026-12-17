@@ -254,6 +254,7 @@ mod tests {
         for id in [
             ProviderId::Claude,
             ProviderId::Openai,
+            ProviderId::Antigravity,
             ProviderId::Minimax,
             ProviderId::Custom,
         ] {
@@ -266,7 +267,7 @@ mod tests {
         let v = serde_json::to_value(HealthV1::current()).unwrap();
         assert_eq!(v["ok"], json!(true));
         assert_eq!(v["app"], json!("tokenbar-desktop"));
-        assert_eq!(v["version"], json!("0.1.0"));
+        assert_eq!(v["version"], json!(env!("CARGO_PKG_VERSION")));
         assert_eq!(v["schemaVersion"], json!("tokenbar-schema/v1"));
         assert!(matches!(
             v["platform"].as_str(),

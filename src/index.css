@@ -37,6 +37,7 @@
   --series-5: #e87ba4;
   --series-6: #6250d6;
   --series-7: #e34948;
+  --series-8: #00899e;
   /* Heatmap: one blue ramp, light → dark (level 0 = no activity). */
   --heat-0: rgb(0 0 0 / 0.06);
   --heat-1: #cde2fb;
@@ -77,6 +78,7 @@
     --series-5: #d55181;
     --series-6: #9085e9;
     --series-7: #e66767;
+    --series-8: #42c6da;
     --heat-0: rgb(255 255 255 / 0.07);
     --heat-1: #1c3a63;
     --heat-2: #184f95;

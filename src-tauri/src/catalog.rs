@@ -146,6 +146,7 @@ pub static PROVIDERS: &[ProviderMeta] = &[
     ProviderMeta {
         usage_url: "https://antigravity.google",
         fixes: &[Fix::Command("agy")],
+        local_logs: true,
         brand: Some(brand_of("#006BB9", "#6FB6FF")),
         ..meta("antigravity", "Antigravity", Category::Subscription)
     },
@@ -350,6 +351,8 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), PROVIDERS.len());
         assert_eq!(v1_id("windsurf"), ProviderId::Windsurf);
+        assert_eq!(v1_id("antigravity"), ProviderId::Antigravity);
+        assert!(get("antigravity").unwrap().local_logs);
         assert_eq!(v1_id("amp"), ProviderId::Custom);
         assert_eq!(display_name("custom:My Proxy"), "My Proxy");
         assert_eq!(display_name("zed"), "Zed");

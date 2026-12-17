@@ -6,6 +6,7 @@
 //! SQLite store (`take_changes`), so restarts resume from saved cursors.
 
 mod amp;
+mod antigravity;
 mod claude;
 mod codex;
 mod droid;
@@ -65,10 +66,12 @@ pub enum LogKind {
     DroidSettings,
     /// `root.dir` is the database file itself.
     GooseDb,
+    /// One SQLite database per conversation, directly under `root.dir`.
+    AntigravityDb,
 }
 
 impl LogKind {
-    fn is_db(self) -> bool {
+    fn single_db(self) -> bool {
         matches!(self, LogKind::OpenCodeDb | LogKind::GooseDb)
     }
 
@@ -258,10 +261,10 @@ impl UsageIndex {
     pub fn scan(&mut self, roots: &[LogRoot], now: i64) {
         let cutoff = SystemTime::now() - Duration::from_secs(HISTORY_SECS as u64);
         for root in roots {
-            if root.kind.is_db() {
+            if root.kind.single_db() {
                 if root.dir.is_file() {
                     self.detected.insert(root.provider);
-                    if let Err(e) = self.scan_db(root) {
+                    if let Err(e) = self.scan_db(root, &root.dir) {
                         log::debug!("skip {}: {e}", root.dir.display());
                     }
                 }
@@ -271,12 +274,17 @@ impl UsageIndex {
                 continue;
             }
             self.detected.insert(root.provider);
-            for entry in walkdir::WalkDir::new(&root.dir)
-                .follow_links(false)
-                .into_iter()
-                .flatten()
-            {
+            let mut files = walkdir::WalkDir::new(&root.dir).follow_links(false);
+            if root.kind == LogKind::AntigravityDb {
+                files = files.max_depth(1);
+            }
+            for entry in files.into_iter().flatten() {
                 if !entry.file_type().is_file() || !matches_kind(entry.path(), root.kind) {
+                    continue;
+                }
+                if root.kind == LogKind::AntigravityDb {
+                    // The WAL may be recent even when the main file is old.
+                    let _ = self.scan_db(root, entry.path());
                     continue;
                 }
                 let Ok(meta) = entry.metadata() else { continue };
@@ -381,12 +389,10 @@ impl UsageIndex {
         Ok(())
     }
 
-    /// SQLite sources: OpenCode reads rows newer than its cursor; Goose
-    /// re-reads its session totals whenever the database changes.
-    fn scan_db(&mut self, root: &LogRoot) -> rusqlite::Result<()> {
-        let path = &root.dir;
+    /// OpenCode reads newer rows; Goose and Antigravity re-read changed databases.
+    fn scan_db(&mut self, root: &LogRoot, path: &Path) -> rusqlite::Result<()> {
         let mtime = db_mtime(path);
-        let cursor = self.files.entry(path.clone()).or_default();
+        let cursor = self.files.entry(path.to_path_buf()).or_default();
         if cursor.mtime.is_some() && cursor.mtime == mtime {
             return Ok(());
         }
@@ -402,13 +408,21 @@ impl UsageIndex {
                 recs
             }
             LogKind::GooseDb => goose::read_db(path, &ctx)?,
+            LogKind::AntigravityDb => {
+                let recs = antigravity::read_db(&ctx)?;
+                // Lock-free read: retry next scan if the writer changed the snapshot.
+                if db_mtime(path) != mtime {
+                    return Ok(());
+                }
+                recs
+            }
             _ => Vec::new(),
         };
         cursor.mtime = mtime;
         for (key, rec) in parsed {
             self.records.upsert(key, rec);
         }
-        self.dirty_files.insert(path.clone());
+        self.dirty_files.insert(path.to_path_buf());
         Ok(())
     }
 
@@ -588,6 +602,7 @@ fn matches_kind(path: &Path, kind: LogKind) -> bool {
         LogKind::ClaudeJsonl | LogKind::CodexJsonl => name.ends_with(".jsonl"),
         LogKind::OpenCodeMessageJson | LogKind::AmpThreadJson => name.ends_with(".json"),
         LogKind::DroidSettings => name.ends_with(".settings.json"),
+        LogKind::AntigravityDb => name.ends_with(".db") && name != "conversation_summaries.db",
         LogKind::OpenCodeDb | LogKind::GooseDb => false,
         LogKind::GeminiChatJson => {
             name.starts_with("session-")
@@ -685,6 +700,13 @@ pub fn default_roots(extra_claude: &[String], extra_codex: &[String]) -> Vec<Log
         home.join(".gemini").join("tmp"),
         LogKind::GeminiChatJson,
     );
+    for dir in ["antigravity", "antigravity-cli", "antigravity-ide"] {
+        add(
+            "antigravity",
+            home.join(".gemini").join(dir).join("conversations"),
+            LogKind::AntigravityDb,
+        );
+    }
     // OpenCode, Amp and Goose follow XDG paths on every platform.
     let share = home.join(".local").join("share");
     add(

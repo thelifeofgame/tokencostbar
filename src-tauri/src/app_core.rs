@@ -1324,7 +1324,7 @@ mod tests {
         let v = serde_json::to_value(core.snapshot(30)).unwrap();
         assert_eq!(v["schemaVersion"], "tokenbar-schema/v1");
         assert_eq!(v["source"]["app"], "tokenbar-desktop");
-        assert_eq!(v["source"]["appVersion"], "0.1.0");
+        assert_eq!(v["source"]["appVersion"], env!("CARGO_PKG_VERSION"));
         assert!(v["generatedAt"].as_str().unwrap().ends_with('Z'));
         assert!(v["providers"].is_array() && v["usageBuckets"].is_array());
         assert_eq!(v.as_object().unwrap().len(), 5);

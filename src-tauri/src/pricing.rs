@@ -198,18 +198,38 @@ impl PriceTable {
             .into_iter()
             .chain(dotted.as_deref())
             .collect();
-        for c in &candidates {
-            if let Some((k, v)) = self.by_id.get_key_value(*c) {
-                return Some((k.as_str(), v));
+        let lookup = |id: &str| self.by_id.get_key_value(id).map(|(k, v)| (k.as_str(), v));
+        if let Some(price) = candidates.iter().find_map(|id| lookup(id)) {
+            return Some(price);
+        }
+
+        // Only try aliases after all original exact matches, including overrides.
+        let mut variant = base.as_str();
+        loop {
+            if let Some(aliases) = claude_versions(variant) {
+                if let Some(price) = aliases.iter().find_map(|id| lookup(id)) {
+                    return Some(price);
+                }
             }
+            let Some(stem) = VARIANTS.iter().find_map(|s| variant.strip_suffix(s)) else {
+                break;
+            };
+            if let Some(price) =
+                lookup(stem).or_else(|| dotted_version(stem).as_deref().and_then(lookup))
+            {
+                return Some(price);
+            }
+            variant = stem;
         }
         for c in &candidates {
             for id in &self.ids_by_len {
-                if c.len() > id.len()
-                    && c.starts_with(id.as_str())
-                    && c.as_bytes()[id.len()] == b'-'
-                {
-                    return self.by_id.get_key_value(id).map(|(k, v)| (k.as_str(), v));
+                if let Some(tail) = c.strip_prefix(id).and_then(|s| s.strip_prefix('-')) {
+                    // A missing price tier must not silently inherit the base rate.
+                    if !tail.split('-').any(|p| {
+                        matches!(p, "lite" | "mini" | "pro" | "flash" | "preview" | "image")
+                    }) {
+                        return lookup(id);
+                    }
                 }
             }
         }
@@ -260,21 +280,50 @@ pub fn normalize_model_id(raw: &str) -> String {
     // `-2024-11-20`
     let b = s.as_bytes();
     if b.len() > 11 {
-        let tail = &s[s.len() - 11..];
-        let tb = tail.as_bytes();
+        let tb = &b[b.len() - 11..];
         if tb[0] == b'-'
             && tb[5] == b'-'
             && tb[8] == b'-'
-            && tail[1..5]
-                .bytes()
-                .chain(tail[6..8].bytes())
-                .chain(tail[9..].bytes())
-                .all(|c| c.is_ascii_digit())
+            && tb[1..5]
+                .iter()
+                .chain(&tb[6..8])
+                .chain(&tb[9..])
+                .all(u8::is_ascii_digit)
         {
             s.truncate(s.len() - 11);
         }
     }
     s.trim_end_matches('-').to_string()
+}
+
+const VARIANTS: &[&str] = &[
+    "-high-thinking",
+    "-medium-thinking",
+    "-low-thinking",
+    "-thinking",
+    "-n",
+    "-tiered",
+    "-high",
+    "-medium",
+    "-low",
+    "-max",
+    "-latest",
+    "-exp",
+    "-fast",
+];
+
+/// Claude logs can put the version before the family, with either separator.
+fn claude_versions(s: &str) -> Option<[String; 2]> {
+    let (version, family) = s.strip_prefix("claude-")?.rsplit_once('-')?;
+    let (major, minor) = version.split_once(['.', '-'])?;
+    if !is_small_num(major) || !is_small_num(minor) || family.is_empty() {
+        return None;
+    }
+    let sep = if version.contains('.') { '-' } else { '.' };
+    Some([
+        format!("claude-{major}{sep}{minor}-{family}"),
+        format!("claude-{family}-{major}.{minor}"),
+    ])
 }
 
 /// `claude-opus-4-1` → `claude-opus-4.1` (the feed uses dotted versions).
@@ -318,6 +367,7 @@ mod tests {
         assert_eq!(normalize_model_id("claude-opus-5-5[1m]"), "claude-opus-5-5");
         assert_eq!(normalize_model_id("gpt-4o-2024-11-20"), "gpt-4o");
         assert_eq!(normalize_model_id("gpt-5-codex"), "gpt-5-codex");
+        assert_eq!(normalize_model_id("模型名称"), "模型名称");
     }
 
     #[test]
@@ -338,6 +388,48 @@ mod tests {
         assert_eq!(t.resolve("gemini-2.5-pro").unwrap().0, "gemini-2.5-pro");
         assert!(t.resolve("<synthetic>").is_none());
         assert!(t.resolve("totally-unknown-model").is_none());
+    }
+
+    #[test]
+    fn resolves_variants_and_claude_versions_without_changing_tiers() {
+        let t = table();
+        for (raw, id) in [
+            ("gemini-3.8-flash-n", "gemini-3.8-flash"),
+            ("gemini-3.8-flash-tiered", "gemini-3.8-flash"),
+            ("models/gemini-3.8-flash-n-fast", "gemini-3.8-flash"),
+            ("google/gemini-3.5-flash-lite", "gemini-3.5-flash-lite"),
+            ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite"),
+            ("claude-sonnet-4-6-thinking", "claude-sonnet-4.6"),
+            ("claude-3.5-sonnet", "claude-3-5-sonnet"),
+            ("claude-4.6-opus", "claude-opus-4.6"),
+            ("claude-4-6-opus-high-thinking-latest", "claude-opus-4.6"),
+        ] {
+            assert_eq!(t.resolve(raw).map(|p| p.0), Some(id), "{raw}");
+        }
+        for tier in ["lite", "mini", "pro", "flash", "preview", "image"] {
+            assert!(t.resolve(&format!("gemini-3.8-flash-{tier}-n")).is_none());
+        }
+    }
+
+    #[test]
+    fn exact_variants_win_before_aliases_and_prefixes() {
+        let t = PriceTable::parse(
+            r#"{"models":[
+            {"id":"claude-3.5-sonnet","input":1,"output":2},
+            {"id":"claude-3.5-sonnet-fast","input":3,"output":4},
+            {"id":"claude-opus-4","input":5,"output":6},
+            {"id":"claude-opus-4.6","input":7,"output":8}
+        ]}"#,
+            PriceSource::Live,
+        )
+        .unwrap();
+        assert_eq!(
+            t.resolve("claude-3-5-sonnet").unwrap().0,
+            "claude-3.5-sonnet"
+        );
+        assert_eq!(t.resolve("claude-3.5-sonnet-fast").unwrap().1.input, 3.0);
+        assert_eq!(t.resolve("claude-3.5-sonnet-fast-n").unwrap().1.input, 3.0);
+        assert_eq!(t.resolve("claude-opus-4-6-fast").unwrap().1.input, 7.0);
     }
 
     #[test]

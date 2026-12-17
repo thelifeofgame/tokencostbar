@@ -12,6 +12,7 @@ const META: Record<string, { short: string; slot: number }> = {
   amp: { short: "Amp", slot: 5 },
   factory: { short: "Droid", slot: 6 },
   goose: { short: "Goose", slot: 7 },
+  antigravity: { short: "Antigravity", slot: 8 },
 };
 
 export const providerOrder = (id: string) => META[id]?.slot ?? 99;
