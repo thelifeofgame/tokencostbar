@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { statusText } from "./status";
 
 describe("statusText", () => {
+  it("explains missing weekly data and browser access separately for Grok", () => {
+    expect(statusText("Grok did not report a current weekly allowance", "zh")).toContain("本周会员额度");
+    expect(statusText("Sign in to grok.com in the selected browser. If browser access is blocked, select Grok CLI in Settings", "zh")).toContain("Grok CLI");
+    expect(statusText("Grok weekly usage: HTTP 502 Bad Gateway", "zh")).toBe("Grok 周额度：服务器返回 502");
+  });
+
   it("distinguishes a missing saved Cursor login from an expired one", () => {
     expect(statusText("No saved Cursor session. Choose a quota source in Settings", "zh")).toBe("没有可用的 Cursor 登录信息，请在设置里选择额度来源。");
     expect(statusText("Cursor saved session: sign-in expired (401 Unauthorized)", "zh")).toBe("Cursor 已保存的登录信息：登录已失效（401）");

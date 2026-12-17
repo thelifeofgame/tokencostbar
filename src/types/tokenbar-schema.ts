@@ -3,7 +3,7 @@
 // TokenCosts web dashboard. Must stay in sync with src-tauri/src/schema.rs.
 
 export type ProviderId =
-  | "claude" | "openai" | "cursor" | "copilot" | "gemini"
+  | "claude" | "openai" | "grok" | "cursor" | "copilot" | "gemini"
   | "openrouter" | "anthropic-api" | "openai-api"
   | "windsurf" | "kiro" | "antigravity"
   | "deepseek" | "glm" | "kimi" | "minimax" | "custom";

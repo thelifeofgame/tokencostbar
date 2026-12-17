@@ -167,7 +167,9 @@ export function ProviderDetail({
   const [refreshing, setRefreshing] = useState(false);
   const id = entryId(entry);
   const session = entry.cursorSession;
-  const browser = session && !["desktop", "saved"].includes(session.source) ? session.source : null;
+  const browser = entry.grokSource && entry.grokSource !== "cli"
+    ? entry.grokSource
+    : session && !["desktop", "saved"].includes(session.source) ? session.source : null;
   const meta = catalog?.providers.find((m) => m.key === entry.key) ?? catalog?.tools.find((m) => m.key === entry.key);
 
   useEffect(() => {
@@ -180,7 +182,7 @@ export function ProviderDetail({
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [entry.key, entry.account, entry.updatedAt, session?.historyKey]);
+  }, [entry.key, entry.account, entry.updatedAt, entry.grokSource, session?.historyKey]);
 
   const week = useMemo(() => {
     const own = { ...report, days: report.days.filter((d) => d.provider === entry.key), hours: [] };
@@ -236,12 +238,13 @@ export function ProviderDetail({
             <div className="flex items-baseline justify-between">
               <h3 className="text-[12px] font-medium">{detailLabel(w.label, t)}</h3>
               <span className="font-rounded text-[18px] font-semibold tabular-nums">
+                {entry.key === "grok" && <span className="mr-1 text-[11px] text-label-2">{t("Left", "剩余")}</span>}
                 {Math.round(w.remainingPercent)}
                 <span className="text-[11px] text-label-2">%</span>
               </span>
             </div>
             <p className="text-[11px] text-label-3">
-              {[formatCountdown(w.resetsAt, now, t), amount(w, t)].filter(Boolean).join(" · ")}
+              {[formatCountdown(w.resetsAt, now, t), entry.key === "grok" ? t(`${w.usedPercent}% used`, `已用 ${w.usedPercent}%`) : amount(w, t)].filter(Boolean).join(" · ")}
             </p>
             {verdict && <p className="mt-1 text-[11px] text-label">{verdict}</p>}
             {f?.burnPerHour != null && f.burnPerHour > 0 && (

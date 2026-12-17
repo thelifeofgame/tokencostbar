@@ -122,6 +122,13 @@ pub static PROVIDERS: &[ProviderMeta] = &[
         ..meta("openai", "ChatGPT", Category::Subscription)
     },
     ProviderMeta {
+        usage_url: "https://grok.com/dashboard/",
+        cookie_domains: &["grok.com"],
+        fixes: &[Fix::Url("https://grok.com/dashboard/")],
+        brand: Some(brand_of("#364F68", "#9FC7E8")),
+        ..meta("grok", "Grok", Category::Subscription)
+    },
+    ProviderMeta {
         usage_url: "https://cursor.com/dashboard?tab=usage",
         status_page: Some("https://status.cursor.com"),
         cookie_domains: &["cursor.com"],
@@ -297,6 +304,7 @@ pub fn v1_id(key: &str) -> ProviderId {
     match key {
         "claude" => ProviderId::Claude,
         "openai" => ProviderId::Openai,
+        "grok" => ProviderId::Grok,
         "cursor" => ProviderId::Cursor,
         "copilot" => ProviderId::Copilot,
         "gemini" => ProviderId::Gemini,
@@ -333,7 +341,7 @@ pub fn secret_names(custom_keys: &[String]) -> Vec<String> {
     names.extend(
         PROVIDERS
             .iter()
-            .filter(|p| !p.cookie_domains.is_empty())
+            .filter(|p| !p.cookie_domains.is_empty() && p.key != "grok")
             .map(|p| cookie_secret(p.key)),
     );
     names.extend(custom_keys.iter().map(|k| format!("{k}:api-key")));
@@ -351,6 +359,9 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), PROVIDERS.len());
         assert_eq!(v1_id("windsurf"), ProviderId::Windsurf);
+        assert_eq!(v1_id("grok"), ProviderId::Grok);
+        assert_eq!(get("grok").unwrap().cookie_domains, &["grok.com"]);
+        assert!(!secret_names(&[]).contains(&cookie_secret("grok")));
         assert_eq!(v1_id("antigravity"), ProviderId::Antigravity);
         assert!(get("antigravity").unwrap().local_logs);
         assert_eq!(v1_id("amp"), ProviderId::Custom);

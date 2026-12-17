@@ -18,6 +18,11 @@ import { useTween } from "../lib/motion";
 import { AlertIcon, BoltIcon, ChevronIcon, CopyIcon, ExternalIcon, PersonIcon } from "./Icons";
 
 export function sourceLabel(e: ProviderEntry, t: T): string {
+  if (e.grokSource) {
+    if (e.grokSource === "cli") return "Grok CLI";
+    const browser = e.grokSource.charAt(0).toUpperCase() + e.grokSource.slice(1);
+    return t(`Grok in ${browser}`, `${browser} 中的 Grok 登录`);
+  }
   if (e.cursorSession) {
     const { source } = e.cursorSession;
     if (source === "desktop") return t("Cursor desktop app", "Cursor 桌面端");
@@ -75,6 +80,7 @@ const DETAIL_ZH: Record<string, string> = {
   Billing: "计费",
   "Add-on credits": "附加点数",
   "Monthly included usage": "每月包含用量",
+  "Weekly included usage": "会员周额度",
   "Monthly member usage": "本人月度额度",
   "Monthly team usage": "团队共享月度额度",
 };

@@ -134,8 +134,10 @@ function ProviderRow({
   const apiKeyPending = state.keychainPending.some((i) => i.kind === "secret" && i.name === meta.apiKey?.secret);
   const cookiePending = state.keychainPending.some((i) => i.kind === "secret" && i.name === cookieSecret(meta.key));
   const cursor = meta.key === "cursor";
+  const grok = meta.key === "grok";
   const cookieSaved = state.secretsSet.includes(cookieSecret(meta.key));
-  const source = p.cookieBrowser ?? (cursor ? p.cursorLogin ?? (cookieSaved || cookiePending ? "saved" : "desktop") : "");
+  const cursorSource = p.cursorLogin ?? (cookieSaved || cookiePending ? "saved" : "desktop");
+  const source = p.cookieBrowser ?? (cursor ? cursorSource : grok && p.grokCli ? "cli" : "");
   const session = entries[0]?.cursorSession;
   const browserPending = state.keychainPending.find((i) => i.kind === "browser" && i.provider === meta.key && i.browser === p.cookieBrowser);
   const claudePending = meta.key === "claude" && state.keychainPending.some((i) => i.kind === "claudeCode");
@@ -150,7 +152,7 @@ function ProviderRow({
       : pending
         ? t("Authorization pending", "待授权")
         : entries.length === 0
-          ? t("Not detected", "未检测到")
+          ? (grok && !source ? t("Choose source", "选择来源") : t("Not detected", "未检测到"))
           : entries.some((e) => e.status === "auth_required")
             ? t("Sign-in needed", "需要登录")
             : t("Problem", "有问题");
@@ -271,10 +273,10 @@ function ProviderRow({
             )}
             {meta.cookieDomains.length > 0 && (
               <div>
-                <p className="mb-1 text-label-2">{cursor ? t("Quota source", "额度来源") : t("Browser session", "浏览器登录")}</p>
+                <p className="mb-1 text-label-2">{cursor || grok ? t("Quota source", "额度来源") : t("Browser session", "浏览器登录")}</p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
-                    label={cursor ? t("Cursor quota source", "Cursor 额度来源") : t("Read cookies from", "从浏览器读取 cookie")}
+                    label={cursor || grok ? t(`${meta.name} quota source`, `${meta.name} 额度来源`) : t("Read cookies from", "从浏览器读取 cookie")}
                     value={source}
                     options={[
                       ...(cursor ? [
@@ -282,11 +284,15 @@ function ProviderRow({
                         { value: "saved", label: t("Saved cookie", "已保存的 Cookie") },
                       ] : [{ value: "", label: t("Off", "关闭") }]),
                       ...(catalog?.browsers ?? []).map((b) => ({ value: b.id, label: b.name })),
+                      ...(grok ? [{ value: "cli", label: "Grok CLI" }] : []),
                       ...(p.cookieBrowser && !catalog?.browsers.some((b) => b.id === p.cookieBrowser)
                         ? [{ value: p.cookieBrowser, label: p.cookieBrowser }] : []),
                     ]}
                     onChange={(v) => patch((x) => {
-                      if (cursor && (v === "desktop" || v === "saved")) {
+                      if (grok) {
+                        x.grokCli = v === "cli";
+                        x.cookieBrowser = v && v !== "cli" ? v : null;
+                      } else if (cursor && (v === "desktop" || v === "saved")) {
                         x.cursorLogin = v;
                         x.cookieBrowser = null;
                       } else {
@@ -307,14 +313,31 @@ function ProviderRow({
                     <p>{t("Choose where you signed in to Cursor. If that session expires, TokenBar won't switch accounts.", "选择目标账号登录的位置。登录失效后，TokenBar 不会自动换用其他来源。")}</p>
                   </div>
                 )}
-                {(!cursor || p.cookieBrowser) && <p className="mt-1 text-[11px] leading-snug text-label-3">
+                {grok && (
+                  <div className="mt-1 space-y-1 text-[11px] leading-snug text-label-2">
+                    {connected && entries[0].grokSource === source && entries[0].windows[0] && (
+                      <p>{entries[0].planName} · {t("Weekly allowance left", "会员周额度剩余")} {entries[0].windows[0].remainingPercent}%</p>
+                    )}
+                    {source === "cli" ? (
+                      <p>
+                        {richText(t("Sign in with your Grok membership using `grok login`, then refresh.", "运行 `grok login` 登录 Grok 会员账号后刷新。"))}{" "}
+                        <button onClick={() => api.openUrl("https://x.ai/cli").catch((e) => props.notify(String(e)))} className="text-accent hover:underline">
+                          {t("Get Grok Build", "安装 Grok Build")}
+                        </button>
+                      </p>
+                    ) : (
+                      <p>{t("Select the browser signed in to grok.com for your weekly allowance. If access is blocked, choose Grok CLI.", "选择已登录 grok.com 的浏览器以读取会员周额度。若网站限制读取，可改用 Grok CLI。")}</p>
+                    )}
+                  </div>
+                )}
+                {((!cursor && !grok) || p.cookieBrowser) && <p className="mt-1 text-[11px] leading-snug text-label-3">
                   {t(
                     "Reads these domains' cookies at refresh and keeps them in memory. On macOS, click Authorize if the browser's Keychain entry requires confirmation. Safari, and on macOS 27 also Chrome, Edge and Firefox, need Full Disk Access.",
                     "刷新时读取这些域名的 cookie，数据仅在内存中使用。macOS 上如果浏览器钥匙串条目需要确认，请点击「授权」。Safari，以及 macOS 27 上的 Chrome、Edge、Firefox，需要「完全磁盘访问权限」。",
                   )}
                 </p>}
                 {cookieError && <CookieError text={cookieError} />}
-                {(!cursor || source === "saved") && (
+                {!grok && (!cursor || source === "saved") && (
                   <>
                     <p className="mb-1 mt-2 text-label-2">{cursor ? t("Cookie header", "Cookie 请求头") : t("Or paste a Cookie header", "或粘贴 Cookie 请求头")}</p>
                     <SecretField
@@ -350,7 +373,7 @@ function ProviderRow({
               )}
             </div>
             {meta.usageUrl && (
-              <button onClick={() => (cursor && p.cookieBrowser ? api.openInBrowser(meta.usageUrl, p.cookieBrowser) : api.openUrl(meta.usageUrl)).catch((e) => props.notify(String(e)))} className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline">
+              <button onClick={() => ((cursor || grok) && p.cookieBrowser ? api.openInBrowser(meta.usageUrl, p.cookieBrowser) : api.openUrl(meta.usageUrl)).catch((e) => props.notify(String(e)))} className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline">
                 {t("Open usage page", "打开官方用量页")}
                 <ExternalIcon size={10} />
               </button>

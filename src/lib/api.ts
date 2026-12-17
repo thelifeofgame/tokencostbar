@@ -27,6 +27,7 @@ export interface ProviderEntry extends ProviderSnapshot {
   account: string | null;
   details: Detail[];
   cursorSession?: { source: string; accountHint: string | null; historyKey: string };
+  grokSource?: string;
   /** Prepaid balance left (API gateways such as Sub2API, OpenRouter). */
   balanceUsd?: number;
   dailySpend?: DailySpend[];
@@ -205,7 +206,7 @@ export interface Prefs {
     quietStart: string | null;
     quietEnd: string | null;
   };
-  providers: Record<string, { enabled: boolean | null; thresholds: number[] | null; cookieBrowser: string | null; cursorLogin?: "desktop" | "saved" }>;
+  providers: Record<string, { enabled: boolean | null; thresholds: number[] | null; cookieBrowser: string | null; cursorLogin?: "desktop" | "saved"; grokCli?: boolean }>;
   providerOrder: string[];
   accounts: { codexHomes: string[]; claudeConfigDirs: string[] };
   hooks: HookPrefs[];

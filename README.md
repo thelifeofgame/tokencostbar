@@ -6,6 +6,12 @@ TokenBar 是一款 macOS 菜单栏和 Windows 系统托盘应用，用于查看 
 
 周额度按本轮周期的日均消耗预测。在详情面板悬停或点击 **遗留进程 · Reap**，可查看并结束 TokenBar 运行期间确认的遗留进程。完整的进程和磁盘清理功能见 [Reap](https://github.com/thelifeofgame/reap)。
 
+## Grok 会员周额度
+
+在「设置 → 服务商 → Grok → 额度来源」选择已登录 [Grok 控制台](https://grok.com/dashboard/) 的浏览器，然后刷新。默认不读取 Grok 登录信息。浏览器需要额外验证时，可安装 [Grok Build](https://x.ai/cli)，运行 `grok login` 登录同一会员账号，再选择 **Grok CLI**。TokenBar 只使用所选来源。
+
+菜单栏的 **GR** 显示本周剩余额度。例如官网显示已用 63%，TokenBar 显示剩余 37%。在详情中可查看已用比例、重置时间、周消耗趋势，以及服务商返回且合计与总量相符的产品明细。额外消费、API 余额和订阅续费日期均不参与计算。
+
 ## 下载
 
 前往 [GitHub Releases 最新版本](https://github.com/thelifeofgame/tokencostbar/releases/latest)，在 **Assets** 中下载适合你电脑的安装包。

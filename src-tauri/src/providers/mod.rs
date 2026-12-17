@@ -13,6 +13,7 @@ mod cursor;
 mod factory;
 mod gemini;
 mod generic;
+mod grok;
 mod jetbrains;
 mod kiro;
 mod openai;
@@ -89,6 +90,9 @@ pub struct ProviderEntry {
     /// Local source information only. The v1 snapshot carries no account identifiers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_session: Option<cursor::CursorSession>,
+    /// Selected Grok browser id or "cli". Never contains login data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grok_source: Option<String>,
     /// Prepaid balance in USD, for balance-only providers (gateways, credits).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub balance_usd: Option<f64>,
@@ -132,6 +136,7 @@ impl ProviderEntry {
             snap,
             details: Vec::new(),
             cursor_session: None,
+            grok_source: None,
             balance_usd: None,
             daily_spend: Vec::new(),
             top_models: Vec::new(),
@@ -165,6 +170,7 @@ impl ProviderEntry {
         self.cursor_session
             .as_ref()
             .map(|s| s.history_key.as_str())
+            .or(self.grok_source.as_deref())
             .or(self.account.as_deref())
             .unwrap_or_default()
     }
@@ -238,6 +244,7 @@ pub fn all() -> Vec<Box<dyn ProviderCollector>> {
     vec![
         Box::new(claude::Claude),
         Box::new(openai::Codex),
+        Box::new(grok::Grok),
         Box::new(cursor::Cursor),
         Box::new(copilot::Copilot),
         Box::new(gemini::Gemini),

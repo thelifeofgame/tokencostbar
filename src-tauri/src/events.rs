@@ -160,9 +160,9 @@ pub fn diff(
 
         for w in &c.snap.windows {
             let mut cycle = w.resets_at.clone().unwrap_or_default();
-            if let Some(session) = &c.cursor_session {
+            if c.cursor_session.is_some() || c.grok_source.is_some() {
                 cycle.push(':');
-                cycle.push_str(&session.history_key);
+                cycle.push_str(c.quota_account());
             }
             let Some(pw) = find_window(p, w) else {
                 continue;

@@ -206,6 +206,9 @@ pub struct ProviderPrefs {
     /// Cursor without a selected browser. Older settings prefer a saved cookie if present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor_login: Option<CursorLogin>,
+    /// Run Grok Build only after the user chooses the CLI as the quota source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grok_cli: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,6 +359,13 @@ impl Prefs {
 
     pub fn cookie_browser(&self, key: &str) -> Option<&str> {
         self.providers.get(key)?.cookie_browser.as_deref()
+    }
+
+    pub fn grok_source(&self) -> Option<&str> {
+        let p = self.providers.get("grok")?;
+        p.cookie_browser
+            .as_deref()
+            .or_else(|| (p.grok_cli == Some(true)).then_some("cli"))
     }
 }
 

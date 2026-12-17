@@ -656,6 +656,7 @@ pub fn abbreviation(key: &str, display: &str) -> String {
     let known = match key {
         "claude" => "CL",
         "openai" => "GPT",
+        "grok" => "GR",
         "cursor" => "CU",
         "copilot" => "GH",
         "gemini" => "GM",
@@ -870,6 +871,7 @@ mod tests {
         assert_eq!(short_countdown(3 * 3600 + 60), "3h");
         assert_eq!(short_countdown(5 * 86_400), "5d");
         assert_eq!(abbreviation("openai", "ChatGPT"), "GPT");
+        assert_eq!(abbreviation("grok", "Grok"), "GR");
         assert_eq!(abbreviation("antigravity", "Antigravity"), "AG");
         assert_eq!(abbreviation("custom:x", "Sub2API"), "SU");
         assert_eq!(money(39.861), "$39.86");

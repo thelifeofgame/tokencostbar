@@ -114,8 +114,10 @@ pub fn window_key(w: &QuotaWindow) -> String {
 
 /// A failed fetch keeps the previous windows so the popover doesn't go blank.
 fn keep_last_good(mut new: ProviderEntry, prev: Option<&ProviderEntry>) -> ProviderEntry {
-    // An unavailable Cursor session cannot prove the last quota belongs to this login.
-    if new.key == "cursor" || !new.snap.windows.is_empty() || new.snap.status == ProviderStatus::Ok
+    // An unavailable session cannot prove the last quota belongs to this login.
+    if matches!(new.key.as_str(), "cursor" | "grok")
+        || !new.snap.windows.is_empty()
+        || new.snap.status == ProviderStatus::Ok
     {
         return new;
     }
@@ -837,6 +839,10 @@ impl AppCore {
             .filter(|e| prefs.provider_enabled(&e.key))
             // A refresh from the previous selection may still be in flight.
             .filter(|e| {
+                e.key != "grok"
+                    || (e.grok_source.is_some() && e.grok_source.as_deref() == prefs.grok_source())
+            })
+            .filter(|e| {
                 e.key != "cursor"
                     || e.cursor_session
                         .as_ref()
@@ -899,16 +905,16 @@ impl AppCore {
             .as_ref()
             .and_then(|s| s.quota_samples(provider, since).ok())
             .unwrap_or_default();
-        // Only the selected Cursor account is primary. Its local key stays off the bridge.
+        // Only the selected login is primary. Its local key stays off the bridge.
         let entries = self.entries();
-        let current = entries
-            .iter()
-            .find(|e| e.key == "cursor")
-            .map(ProviderEntry::quota_account);
         samples.retain_mut(|s| {
-            if s.provider != "cursor" {
+            if !matches!(s.provider.as_str(), "cursor" | "grok") {
                 return true;
             }
+            let current = entries
+                .iter()
+                .find(|e| e.key == s.provider)
+                .map(ProviderEntry::quota_account);
             if s.account.is_empty() || current != Some(&s.account) {
                 return false;
             }
@@ -1378,6 +1384,62 @@ mod tests {
         let rl = keep_last_good(entry(ProviderStatus::RateLimited, vec![]), Some(&good));
         assert_eq!(rl.snap.status, ProviderStatus::RateLimited);
         assert_eq!(rl.snap.windows.len(), 1);
+    }
+
+    #[test]
+    fn grok_quota_and_history_follow_the_selected_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core(dir.path());
+        let now = Utc::now();
+        let mut prefs = Prefs::default();
+        assert_eq!(prefs.grok_source(), None);
+        let make = |source: &str, used: f64| {
+            let w = WindowSpec::percent(
+                WindowId::Weekly,
+                "Weekly included usage",
+                Some(604800),
+                used,
+                None,
+            )
+            .build(now);
+            let mut e = ok(
+                "grok",
+                Plan::subscription("Grok", None),
+                DataMode::LiveCookie,
+                now,
+                vec![w],
+            );
+            e.grok_source = Some(source.into());
+            e
+        };
+        let chrome = make("chrome", 63.0);
+        let cli = make("cli", 97.0);
+        core.record_samples(&[chrome.clone(), cli.clone()], now);
+        *core.entries.write().unwrap() = vec![chrome.clone()];
+        assert!(core.entries().is_empty());
+        prefs
+            .providers
+            .entry("grok".into())
+            .or_default()
+            .cookie_browser = Some("chrome".into());
+        core.set_prefs(prefs.clone()).unwrap();
+        let samples = core.quota_history(Some("grok"), 7);
+        assert_eq!(samples.len(), 1);
+        assert!(samples[0].account.is_empty());
+        assert_eq!(samples[0].used_percent, 63.0);
+        let p = prefs.providers.get_mut("grok").unwrap();
+        p.cookie_browser = None;
+        p.grok_cli = Some(true);
+        core.set_prefs(prefs.clone()).unwrap();
+        assert!(core.entries().is_empty());
+        assert!(core.quota_history(Some("grok"), 7).is_empty());
+        *core.entries.write().unwrap() = vec![cli.clone()];
+        assert_eq!(core.quota_history(Some("grok"), 7)[0].used_percent, 97.0);
+        let mut error = cli.clone();
+        error.snap.windows.clear();
+        error.snap.status = ProviderStatus::Error;
+        assert!(keep_last_good(error, Some(&chrome)).snap.windows.is_empty());
+        assert!(events::diff(&[chrome], &[cli], &prefs, now, "zh").is_empty());
     }
 
     #[test]

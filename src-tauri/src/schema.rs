@@ -13,6 +13,7 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub enum ProviderId {
     Claude,
     Openai,
+    Grok,
     Cursor,
     Copilot,
     Gemini,
@@ -34,6 +35,7 @@ impl ProviderId {
         match self {
             ProviderId::Claude => "claude",
             ProviderId::Openai => "openai",
+            ProviderId::Grok => "grok",
             ProviderId::Cursor => "cursor",
             ProviderId::Copilot => "copilot",
             ProviderId::Gemini => "gemini",
@@ -254,6 +256,7 @@ mod tests {
         for id in [
             ProviderId::Claude,
             ProviderId::Openai,
+            ProviderId::Grok,
             ProviderId::Antigravity,
             ProviderId::Minimax,
             ProviderId::Custom,
