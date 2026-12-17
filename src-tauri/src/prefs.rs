@@ -203,6 +203,16 @@ pub struct ProviderPrefs {
     pub thresholds: Option<Vec<u8>>,
     /// Browser to read session cookies from, when the user opted in.
     pub cookie_browser: Option<String>,
+    /// Cursor without a selected browser. Older settings prefer a saved cookie if present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor_login: Option<CursorLogin>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CursorLogin {
+    Desktop,
+    Saved,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]

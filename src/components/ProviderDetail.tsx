@@ -166,14 +166,21 @@ export function ProviderDetail({
   const [samples, setSamples] = useState<QuotaSample[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const id = entryId(entry);
+  const session = entry.cursorSession;
+  const browser = session && !["desktop", "saved"].includes(session.source) ? session.source : null;
   const meta = catalog?.providers.find((m) => m.key === entry.key) ?? catalog?.tools.find((m) => m.key === entry.key);
 
   useEffect(() => {
+    let active = true;
+    setSamples([]);
     api
       .quotaHistory(entry.key, 7)
-      .then((s) => setSamples(s.filter((x) => x.account === (entry.account ?? ""))))
-      .catch(() => setSamples([]));
-  }, [entry.key, entry.account, entry.updatedAt]);
+      .then((s) => {
+        if (active) setSamples(s.filter((x) => x.account === (entry.account ?? "")));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [entry.key, entry.account, entry.updatedAt, session?.historyKey]);
 
   const week = useMemo(() => {
     const own = { ...report, days: report.days.filter((d) => d.provider === entry.key), hours: [] };
@@ -193,6 +200,13 @@ export function ProviderDetail({
         <p className="mt-0.5 text-[11px] text-label-2">
           {sourceLabel(entry, t)} · {t("updated", "更新于")} {formatAgo(entry.updatedAt, now, t)}
         </p>
+        {session && entry.status === "ok" && (session.accountHint || !badge || entry.windows.length === 0) && (
+          <div className="mt-1 text-[11px] leading-snug text-label-2">
+            {session.accountHint && <p className="truncate">{t("Account", "账号")} · {session.accountHint}</p>}
+            {!badge && <p>{t("Cursor did not identify the plan.", "Cursor 未提供可识别的套餐类型。")}</p>}
+            {entry.windows.length === 0 && <p>{t("No included quota reported.", "Cursor 未返回可用的套餐额度。")}</p>}
+          </div>
+        )}
         {entry.status !== "ok" && entry.statusMessage && (
           <p className="mt-1.5 rounded-lg bg-fill px-2.5 py-1.5 text-[11px] leading-snug text-label">{richText(st(entry.statusMessage))}</p>
         )}
@@ -220,7 +234,7 @@ export function ProviderDetail({
         return (
           <section key={key} className="rounded-xl bg-fill px-3 py-2.5">
             <div className="flex items-baseline justify-between">
-              <h3 className="text-[12px] font-medium">{w.label}</h3>
+              <h3 className="text-[12px] font-medium">{detailLabel(w.label, t)}</h3>
               <span className="font-rounded text-[18px] font-semibold tabular-nums">
                 {Math.round(w.remainingPercent)}
                 <span className="text-[11px] text-label-2">%</span>
@@ -311,7 +325,7 @@ export function ProviderDetail({
         </button>
         {meta?.usageUrl && (
           <button
-            onClick={() => api.openUrl(meta.usageUrl).catch((e) => onNotice(String(e)))}
+            onClick={() => (browser ? api.openInBrowser(meta.usageUrl, browser) : api.openUrl(meta.usageUrl)).catch((e) => onNotice(String(e)))}
             className="tb-press inline-flex items-center gap-1.5 rounded-lg bg-fill px-3 py-1.5 text-[12px]"
           >
             {t("Open usage page", "打开官方用量页")}
@@ -319,6 +333,14 @@ export function ProviderDetail({
           </button>
         )}
       </div>
+      {session && (
+        <p className="text-[11px] leading-snug text-label-2">
+          {t("The website may use a different account or workspace.", "官网可能登录了不同的账号或工作区。")}
+          <button onClick={() => api.openWindow("settings").catch((e) => onNotice(String(e)))} className="ml-1 text-accent hover:underline">
+            {t("Settings → Providers → Cursor", "设置 → 服务商 → Cursor")}
+          </button>
+        </p>
+      )}
       {entry.status !== "ok" && <FixButtons fixes={meta?.fixes ?? []} onNotice={onNotice} />}
     </div>
   );

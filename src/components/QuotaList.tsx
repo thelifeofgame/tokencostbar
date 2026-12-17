@@ -18,6 +18,13 @@ import { useTween } from "../lib/motion";
 import { AlertIcon, BoltIcon, ChevronIcon, CopyIcon, ExternalIcon, PersonIcon } from "./Icons";
 
 export function sourceLabel(e: ProviderEntry, t: T): string {
+  if (e.cursorSession) {
+    const { source } = e.cursorSession;
+    if (source === "desktop") return t("Cursor desktop app", "Cursor 桌面端");
+    if (source === "saved") return t("Saved Cursor cookie", "已保存的 Cursor Cookie");
+    const browser = source.charAt(0).toUpperCase() + source.slice(1);
+    return t(`Cursor in ${browser}`, `${browser} 中的 Cursor 登录`);
+  }
   switch (e.dataMode) {
     case "live_oauth":
       return t("Live, from your sign-in", "实时，来自你的登录");
@@ -68,6 +75,8 @@ const DETAIL_ZH: Record<string, string> = {
   Billing: "计费",
   "Add-on credits": "附加点数",
   "Monthly included usage": "每月包含用量",
+  "Monthly member usage": "本人月度额度",
+  "Monthly team usage": "团队共享月度额度",
 };
 
 /** Detail labels come from the backend in English. */
@@ -317,7 +326,7 @@ export function WindowRow({
   return (
     <div className="mt-2.5" style={{ "--i": index } as CSSProperties}>
       <div className="flex items-baseline gap-2">
-        <span className="truncate text-[12px] text-label">{w.label}</span>
+        <span className="truncate text-[12px] text-label">{detailLabel(w.label, t)}</span>
         {pace?.fast && (
           <span
             className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-full bg-fill-2 px-1.5 py-px text-[10.5px] font-medium text-label"
@@ -486,7 +495,7 @@ function HeroCard(p: BlockProps) {
             </p>
           ) : tight ? (
             <p className="mt-1 truncate text-[11px] text-label-2">
-              {[tight.label, formatCountdown(tight.resetsAt, now, t)].filter(Boolean).join(" · ")}
+              {[detailLabel(tight.label, t), formatCountdown(tight.resetsAt, now, t)].filter(Boolean).join(" · ")}
             </p>
           ) : (
             <p className="mt-1 truncate text-[11px] text-label-2">{sourceLabel(e, t)}</p>
@@ -553,7 +562,7 @@ function CompactRow(p: BlockProps) {
   const pair = meterPair(e);
   const shown = useTween(tight?.remainingPercent ?? 0, openKey, 900);
   const sub = tight
-    ? formatCountdown(tight.resetsAt, now, t) ?? tight.label
+    ? formatCountdown(tight.resetsAt, now, t) ?? detailLabel(tight.label, t)
     : e.status !== "ok" && e.statusMessage
       ? st(e.statusMessage).replace(/`/g, "")
       : sourceLabel(e, t);

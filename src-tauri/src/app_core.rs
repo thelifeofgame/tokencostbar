@@ -114,7 +114,9 @@ pub fn window_key(w: &QuotaWindow) -> String {
 
 /// A failed fetch keeps the previous windows so the popover doesn't go blank.
 fn keep_last_good(mut new: ProviderEntry, prev: Option<&ProviderEntry>) -> ProviderEntry {
-    if !new.snap.windows.is_empty() || new.snap.status == ProviderStatus::Ok {
+    // An unavailable Cursor session cannot prove the last quota belongs to this login.
+    if new.key == "cursor" || !new.snap.windows.is_empty() || new.snap.status == ProviderStatus::Ok
+    {
         return new;
     }
     let Some(prev) = prev.filter(|p| !p.snap.windows.is_empty()) else {
@@ -546,8 +548,29 @@ impl AppCore {
         })
     }
 
+    fn provider_prefs(&self) -> Prefs {
+        let mut prefs = self.prefs.get();
+        // An older saved login awaiting Keychain permission is still a selection.
+        if self
+            .keychain_pending
+            .lock()
+            .unwrap()
+            .contains(&KeychainItem::Secret {
+                name: catalog::cookie_secret("cursor"),
+            })
+        {
+            prefs
+                .providers
+                .entry("cursor".into())
+                .or_default()
+                .cursor_login
+                .get_or_insert(crate::prefs::CursorLogin::Saved);
+        }
+        prefs
+    }
+
     async fn refresh_providers(&self, force: bool) -> Vec<Event> {
-        let prefs = self.prefs.get();
+        let prefs = self.provider_prefs();
         let now = Utc::now();
         let (detected, codex_rl) = {
             let u = self.usage.lock().unwrap();
@@ -692,10 +715,13 @@ impl AppCore {
             .iter()
             .filter(|e| e.snap.status == ProviderStatus::Ok)
         {
+            if e.key == "cursor" && e.quota_account().is_empty() {
+                continue;
+            }
             for w in &e.snap.windows {
                 let sample = QuotaSample {
                     provider: e.key.clone(),
-                    account: e.account.clone().unwrap_or_default(),
+                    account: e.quota_account().to_owned(),
                     window_id: window_key(w),
                     ts: now.timestamp(),
                     used_percent: w.used_percent,
@@ -723,7 +749,7 @@ impl AppCore {
             .iter()
             .filter(|e| e.snap.status == ProviderStatus::Ok)
         {
-            let account = e.account.clone().unwrap_or_default();
+            let account = e.quota_account();
             for w in &e.snap.windows {
                 let key = window_key(w);
                 let mine: Vec<QuotaSample> = samples
@@ -797,13 +823,32 @@ impl AppCore {
     // ---------- views ----------
 
     pub fn entries(&self) -> Vec<ProviderEntry> {
-        let prefs = self.prefs.get();
+        let prefs = self.provider_prefs();
+        let saved = self
+            .secrets
+            .read()
+            .unwrap()
+            .contains_key(&catalog::cookie_secret("cursor"));
+        let cursor_source = crate::providers::cursor_source(&prefs, saved);
         self.entries
             .read()
             .unwrap()
             .iter()
             .filter(|e| prefs.provider_enabled(&e.key))
+            // A refresh from the previous selection may still be in flight.
+            .filter(|e| {
+                e.key != "cursor"
+                    || e.cursor_session
+                        .as_ref()
+                        .is_some_and(|s| s.source == cursor_source)
+            })
             .cloned()
+            .map(|mut e| {
+                if let Some(session) = e.cursor_session.as_mut().filter(|_| prefs.privacy_mode) {
+                    session.account_hint = None;
+                }
+                e
+            })
             .collect()
     }
 
@@ -849,10 +894,28 @@ impl AppCore {
 
     pub fn quota_history(&self, provider: Option<&str>, days: u32) -> Vec<QuotaSample> {
         let since = Utc::now().timestamp() - i64::from(days.clamp(1, 90)) * 86_400;
-        self.store
+        let mut samples = self
+            .store
             .as_ref()
             .and_then(|s| s.quota_samples(provider, since).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // Only the selected Cursor account is primary. Its local key stays off the bridge.
+        let entries = self.entries();
+        let current = entries
+            .iter()
+            .find(|e| e.key == "cursor")
+            .map(ProviderEntry::quota_account);
+        samples.retain_mut(|s| {
+            if s.provider != "cursor" {
+                return true;
+            }
+            if s.account.is_empty() || current != Some(&s.account) {
+                return false;
+            }
+            s.account.clear();
+            true
+        });
+        samples
     }
 
     pub fn recent_events(&self, limit: u32) -> Vec<StoredEvent> {
@@ -1315,6 +1378,93 @@ mod tests {
         let rl = keep_last_good(entry(ProviderStatus::RateLimited, vec![]), Some(&good));
         assert_eq!(rl.snap.status, ProviderStatus::RateLimited);
         assert_eq!(rl.snap.windows.len(), 1);
+    }
+
+    #[test]
+    fn locked_cursor_cookie_does_not_select_the_desktop_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core(dir.path());
+        core.keychain_pending
+            .lock()
+            .unwrap()
+            .insert(KeychainItem::Secret {
+                name: catalog::cookie_secret("cursor"),
+            });
+        assert_eq!(
+            crate::providers::cursor_source(&core.provider_prefs(), false),
+            "saved"
+        );
+        let mut prefs = core.prefs.get();
+        prefs
+            .providers
+            .entry("cursor".into())
+            .or_default()
+            .cursor_login = Some(crate::prefs::CursorLogin::Desktop);
+        core.set_prefs(prefs).unwrap();
+        assert_eq!(
+            crate::providers::cursor_source(&core.provider_prefs(), false),
+            "desktop"
+        );
+    }
+
+    #[test]
+    fn cursor_switch_does_not_reuse_quota_history_or_raise_a_threshold_alert() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core(dir.path());
+        let now = Utc::now();
+        let make = |key: &str, used: f64| {
+            let w =
+                WindowSpec::percent(WindowId::Monthly, "Monthly member usage", None, used, None)
+                    .build(now);
+            let mut e = ok(
+                "cursor",
+                Plan::subscription("Cursor", None),
+                DataMode::LiveCookie,
+                now,
+                vec![w],
+            );
+            e.cursor_session = Some(
+                serde_json::from_value(serde_json::json!({
+                    "source": "desktop", "accountHint": null, "historyKey": key
+                }))
+                .unwrap(),
+            );
+            e
+        };
+        let first = make("work", 10.0);
+        let second = make("personal", 99.0);
+        let both = [first.clone(), second.clone()];
+        core.record_samples(&both, now);
+        *core.entries.write().unwrap() = vec![second.clone()];
+        let history = core.quota_history(Some("cursor"), 7);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].used_percent, 99.0);
+        assert!(history[0].account.is_empty());
+        assert!(events::diff(&both[..1], &both[1..], &Prefs::default(), now, "en").is_empty());
+        let alerts = |key| {
+            events::diff(
+                &[make(key, 10.0)],
+                &[make(key, 99.0)],
+                &Prefs::default(),
+                now,
+                "en",
+            )
+        };
+        assert!(alerts("").is_empty());
+        assert_ne!(alerts("work")[0].dedupe, alerts("personal")[0].dedupe);
+        let mut error = second;
+        error.snap.windows.clear();
+        error.snap.status = ProviderStatus::Error;
+        assert!(keep_last_good(error, Some(&first)).snap.windows.is_empty());
+        let mut prefs = Prefs::default();
+        prefs
+            .providers
+            .entry("cursor".into())
+            .or_default()
+            .cookie_browser = Some("chrome".into());
+        core.set_prefs(prefs).unwrap();
+        assert!(core.entries().is_empty());
+        assert!(core.quota_history(None, 7).is_empty());
     }
 
     #[test]

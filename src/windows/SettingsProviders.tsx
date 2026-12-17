@@ -133,12 +133,16 @@ function ProviderRow({
   const entries = state.providers.filter((e) => e.key === meta.key);
   const apiKeyPending = state.keychainPending.some((i) => i.kind === "secret" && i.name === meta.apiKey?.secret);
   const cookiePending = state.keychainPending.some((i) => i.kind === "secret" && i.name === cookieSecret(meta.key));
+  const cursor = meta.key === "cursor";
+  const cookieSaved = state.secretsSet.includes(cookieSecret(meta.key));
+  const source = p.cookieBrowser ?? (cursor ? p.cursorLogin ?? (cookieSaved || cookiePending ? "saved" : "desktop") : "");
+  const session = entries[0]?.cursorSession;
   const browserPending = state.keychainPending.find((i) => i.kind === "browser" && i.provider === meta.key && i.browser === p.cookieBrowser);
   const claudePending = meta.key === "claude" && state.keychainPending.some((i) => i.kind === "claudeCode");
   const claudeLogin = meta.key === "claude" ? state.claudeCodeLogin : null;
   const retryClaudeLogin = claudeLogin === "expired" || claudeLogin === "invalid";
   const connected = entries.some((e) => e.status === "ok");
-  const pending = apiKeyPending || cookiePending || browserPending || claudePending;
+  const pending = apiKeyPending || (cookiePending && (!cursor || source === "saved")) || browserPending || claudePending;
   const status = !enabled
     ? t("Off", "已关闭")
     : connected
@@ -267,36 +271,63 @@ function ProviderRow({
             )}
             {meta.cookieDomains.length > 0 && (
               <div>
-                <p className="mb-1 text-label-2">{t("Browser session", "浏览器登录")}</p>
+                <p className="mb-1 text-label-2">{cursor ? t("Quota source", "额度来源") : t("Browser session", "浏览器登录")}</p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
-                    label={t("Read cookies from", "从浏览器读取 cookie")}
-                    value={p.cookieBrowser ?? ""}
-                    options={[{ value: "", label: t("Off", "关闭") }, ...(catalog?.browsers ?? []).map((b) => ({ value: b.id, label: b.name }))]}
-                    onChange={(v) => patch((x) => void (x.cookieBrowser = v || null))}
+                    label={cursor ? t("Cursor quota source", "Cursor 额度来源") : t("Read cookies from", "从浏览器读取 cookie")}
+                    value={source}
+                    options={[
+                      ...(cursor ? [
+                        { value: "desktop", label: t("Cursor desktop app", "Cursor 桌面端") },
+                        { value: "saved", label: t("Saved cookie", "已保存的 Cookie") },
+                      ] : [{ value: "", label: t("Off", "关闭") }]),
+                      ...(catalog?.browsers ?? []).map((b) => ({ value: b.id, label: b.name })),
+                      ...(p.cookieBrowser && !catalog?.browsers.some((b) => b.id === p.cookieBrowser)
+                        ? [{ value: p.cookieBrowser, label: p.cookieBrowser }] : []),
+                    ]}
+                    onChange={(v) => patch((x) => {
+                      if (cursor && (v === "desktop" || v === "saved")) {
+                        x.cursorLogin = v;
+                        x.cookieBrowser = null;
+                      } else {
+                        x.cookieBrowser = v || null;
+                      }
+                    })}
                   />
                   <span className="text-[11px] text-label-3">{meta.cookieDomains.join(", ")}</span>
                   {browserPending && (
                     <AuthorizeButton item={browserPending} label={t("Authorize browser session", "授权读取浏览器登录态")} setState={props.setState} notify={props.notify} />
                   )}
                 </div>
-                <p className="mt-1 text-[11px] leading-snug text-label-3">
+                {cursor && (
+                  <div className="mt-1 space-y-1 text-[11px] leading-snug text-label-2">
+                    {session?.source === source && connected && (
+                      <p>{[entries[0].planName, session.accountHint].filter(Boolean).join(" · ")}</p>
+                    )}
+                    <p>{t("Choose where you signed in to Cursor. If that session expires, TokenBar won't switch accounts.", "选择目标账号登录的位置。登录失效后，TokenBar 不会自动换用其他来源。")}</p>
+                  </div>
+                )}
+                {(!cursor || p.cookieBrowser) && <p className="mt-1 text-[11px] leading-snug text-label-3">
                   {t(
                     "Reads these domains' cookies at refresh and keeps them in memory. On macOS, click Authorize if the browser's Keychain entry requires confirmation. Safari, and on macOS 27 also Chrome, Edge and Firefox, need Full Disk Access.",
                     "刷新时读取这些域名的 cookie，数据仅在内存中使用。macOS 上如果浏览器钥匙串条目需要确认，请点击「授权」。Safari，以及 macOS 27 上的 Chrome、Edge、Firefox，需要「完全磁盘访问权限」。",
                   )}
-                </p>
+                </p>}
                 {cookieError && <CookieError text={cookieError} />}
-                <p className="mb-1 mt-2 text-label-2">{t("Or paste a Cookie header", "或粘贴 Cookie 请求头")}</p>
-                <SecretField
-                  name={cookieSecret(meta.key)}
-                  saved={state.secretsSet.includes(cookieSecret(meta.key))}
-                  pending={cookiePending}
-                  placeholder="name=value; …"
-                  label={t("Cookie header", "Cookie 请求头")}
-                  setState={props.setState}
-                  notify={props.notify}
-                />
+                {(!cursor || source === "saved") && (
+                  <>
+                    <p className="mb-1 mt-2 text-label-2">{cursor ? t("Cookie header", "Cookie 请求头") : t("Or paste a Cookie header", "或粘贴 Cookie 请求头")}</p>
+                    <SecretField
+                      name={cookieSecret(meta.key)}
+                      saved={cookieSaved}
+                      pending={cookiePending}
+                      placeholder="name=value; …"
+                      label={t("Cookie header", "Cookie 请求头")}
+                      setState={props.setState}
+                      notify={props.notify}
+                    />
+                  </>
+                )}
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
@@ -319,7 +350,7 @@ function ProviderRow({
               )}
             </div>
             {meta.usageUrl && (
-              <button onClick={() => api.openUrl(meta.usageUrl)} className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline">
+              <button onClick={() => (cursor && p.cookieBrowser ? api.openInBrowser(meta.usageUrl, p.cookieBrowser) : api.openUrl(meta.usageUrl)).catch((e) => props.notify(String(e)))} className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline">
                 {t("Open usage page", "打开官方用量页")}
                 <ExternalIcon size={10} />
               </button>

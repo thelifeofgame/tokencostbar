@@ -4,6 +4,7 @@ import { useLang, type Lang } from "./i18n";
 const SOURCES: Record<string, string> = {
   "Cursor browser session": "Cursor 浏览器登录",
   "Cursor desktop session": "Cursor 桌面 App 登录",
+  "Cursor saved session": "Cursor 已保存的登录信息",
   "ChatGPT usage": "ChatGPT 用量",
   "Claude usage": "Claude 用量",
   "claude.ai usage": "claude.ai 用量",
@@ -21,6 +22,7 @@ const RULES: Rule[] = [
   [/^unexpected response format$/, () => "返回的数据格式无法识别"],
   [/^Claude usage is unavailable right now$/, () => "Claude 用量暂时取不到"],
   [/^Cursor usage unavailable$/, () => "Cursor 用量暂时取不到"],
+  [/^No saved Cursor session\. Choose a quota source in Settings$/, () => "没有可用的 Cursor 登录信息，请在设置里选择额度来源。"],
   [/^Sign in to Claude Code \(`claude` → \/login\) to see live quota$/, () => "登录 Claude Code（`claude` → /login）后才能看到实时额度"],
   [/^Claude Code login expired\. Run `claude` once to refresh it$/, () => "Claude Code 登录已过期，运行一次 `claude` 即可刷新"],
   [/^Run `codex login` with your ChatGPT account to see live quota$/, () => "用 ChatGPT 账号运行 `codex login` 后才能看到实时额度"],

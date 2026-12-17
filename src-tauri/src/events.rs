@@ -151,12 +151,19 @@ pub fn diff(
             ),
             _ => {}
         }
-        if c.snap.status != ProviderStatus::Ok {
+        if c.snap.status != ProviderStatus::Ok
+            || c.quota_account() != p.quota_account()
+            || (c.key == "cursor" && c.quota_account().is_empty())
+        {
             continue;
         }
 
         for w in &c.snap.windows {
-            let cycle = w.resets_at.clone().unwrap_or_default();
+            let mut cycle = w.resets_at.clone().unwrap_or_default();
+            if let Some(session) = &c.cursor_session {
+                cycle.push(':');
+                cycle.push_str(&session.history_key);
+            }
             let Some(pw) = find_window(p, w) else {
                 continue;
             };

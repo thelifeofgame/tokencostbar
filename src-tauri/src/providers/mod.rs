@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 pub use claude::{
     oauth_reset_auth as claude_oauth_reset_auth, redeem_reset as claude_redeem_reset, ResetAuth,
 };
+pub(crate) use cursor::selected_source as cursor_source;
 pub use generic::{
     fetch as generic_fetch, templates as custom_templates, GenericSpec, SUB2API_BAR_CONFIG,
 };
@@ -85,6 +86,9 @@ pub struct ProviderEntry {
     #[serde(flatten)]
     pub snap: ProviderSnapshot,
     pub details: Vec<Detail>,
+    /// Local source information only. The v1 snapshot carries no account identifiers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_session: Option<cursor::CursorSession>,
     /// Prepaid balance in USD, for balance-only providers (gateways, credits).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub balance_usd: Option<f64>,
@@ -127,6 +131,7 @@ impl ProviderEntry {
             account: None,
             snap,
             details: Vec::new(),
+            cursor_session: None,
             balance_usd: None,
             daily_spend: Vec::new(),
             top_models: Vec::new(),
@@ -153,6 +158,15 @@ impl ProviderEntry {
             Some(a) => format!("{}@{a}", self.key),
             None => self.key.clone(),
         }
+    }
+
+    /// Separate quota history without changing the primary entry's tray or bridge id.
+    pub fn quota_account(&self) -> &str {
+        self.cursor_session
+            .as_ref()
+            .map(|s| s.history_key.as_str())
+            .or(self.account.as_deref())
+            .unwrap_or_default()
     }
 }
 

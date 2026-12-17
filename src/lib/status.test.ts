@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { statusText } from "./status";
 
 describe("statusText", () => {
+  it("distinguishes a missing saved Cursor login from an expired one", () => {
+    expect(statusText("No saved Cursor session. Choose a quota source in Settings", "zh")).toBe("没有可用的 Cursor 登录信息，请在设置里选择额度来源。");
+    expect(statusText("Cursor saved session: sign-in expired (401 Unauthorized)", "zh")).toBe("Cursor 已保存的登录信息：登录已失效（401）");
+  });
+
   it("reads common backend messages in Chinese", () => {
     expect(
       statusText(
